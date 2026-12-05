@@ -4,7 +4,7 @@ import { FloodAnalysisResult } from '@/lib/types';
 
 export const maxDuration = 60;
 
-const PRIMARY_MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.8-flash';
+const PRIMARY_MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite';
 
 const analysisSchema: Schema = {
   type: Type.OBJECT,
@@ -110,6 +110,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+      return NextResponse.json(
+        { error: 'Unsupported image type.' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof imageBase64 !== 'string' || imageBase64.length > 5_500_000) {
+      return NextResponse.json(
+        { error: 'Image is too large. Try a smaller photo.' },
+        { status: 413 }
+      );
+    }
+
     const ai = new GoogleGenAI({ apiKey });
 
     const prompt = `You are BanjirLens MY, a Malaysian flash-flood optical depth estimator.
@@ -131,7 +146,7 @@ Rules:
 8. If depth cannot be reasonably estimated, set estimable to false, confidencePercent below 40, and explain in limitationNote.
 9. Ensure depthMinCm <= estimatedDepthCm <= depthMaxCm. When confidence is HIGH, keep the range within about 5 cm of the estimate.`;
 
-    const fallbackModel = process.env.GEMINI_FALLBACK_MODEL;
+    const fallbackModel = process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-3.8-flash';
     const modelsToTry =
       fallbackModel && fallbackModel !== PRIMARY_MODEL
         ? [PRIMARY_MODEL, fallbackModel]

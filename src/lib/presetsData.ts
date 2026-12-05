@@ -17,116 +17,139 @@ const BASE_PRESETS: PresetItem[] = [
     mapsBypassUrl:
       'https://www.google.com/maps/dir/?api=1&destination=Kuala+Lumpur+City+Centre&travelmode=driving&avoid=tolls',
     analysis: {
-      estimatedDepthCm: 34,
-      confidencePercent: 91,
-      confidenceLevel: 'HIGH',
+      estimatedDepthCm: 25,
+      depthMinCm: 18,
+      depthMaxCm: 35,
+      estimable: true,
+      imageIssues: [],
+      confidencePercent: 75,
+      confidenceLevel: 'MEDIUM',
       anchors: [
         {
-          label: 'Standard JKR Road Kerb (~15cm)',
-          observation: 'Fully submerged beneath turbid floodwater line',
+          label: 'Elevated sidewalk / apron at KFC',
+          observation:
+            'Water reaches the lip of the elevated concrete apron (~15-20 cm above street level), leaving the platform dry where a person is standing.',
         },
         {
-          label: 'No-Parking Sign Pole & Median',
-          observation: 'Lower 34cm of pole base submerged with surface ripples',
+          label: 'Road kerb and median island',
+          observation:
+            'Standard 15 cm JKR kerbs bordering the road and landscaped median are fully submerged beneath the flood line.',
         },
       ],
       floodTier: 'MID',
       limitationNote:
-        'Optical estimate based on visible street landmarks; murky water may conceal open storm drains or potholes.',
+        'Turbid floodwater conceals underlying road markings, potholes, and drain grates across the flooded carriageway.',
       summaryBm:
-        'Amaran Banjir Kilat (KL): Anggaran kedalaman air ~34cm. Tidak selamat untuk motosikal & kereta sedan.',
+        'Banjir paras sederhana (~25 cm) menenggelamkan bebendul jalan di hadapan premis. Laluan tidak selamat untuk kenderaan sedan.',
       summaryEn:
-        'Flash Flood Warning (KL): Est. water depth ~34cm. Impassable for motorcycles & sedans.',
+        'Mid-tier floodwater (~25 cm) submerging standard road kerbs across the street. Hazardous for sedans and low-clearance vehicles.',
     },
   },
   {
     id: 'shah-alam-lorry',
     label: 'Shah Alam Lorry',
-    location: 'Seksyen 13 / Shah Alam',
+    location: 'Persiaran Budiman, Shah Alam',
     imagePath: '/presets/shah-alam-lorry.jpg',
     mapsBypassUrl:
       'https://www.google.com/maps/dir/?api=1&destination=Shah+Alam+Selangor&travelmode=driving&avoid=tolls',
     analysis: {
       estimatedDepthCm: 38,
-      confidencePercent: 89,
-      confidenceLevel: 'HIGH',
+      depthMinCm: 28,
+      depthMaxCm: 48,
+      estimable: true,
+      imageIssues: ['rain haze / low visibility', 'distance blur'],
+      confidencePercent: 65,
+      confidenceLevel: 'MEDIUM',
       anchors: [
         {
-          label: 'Commercial Lorry Wheel Hub',
-          observation: 'Lower 35% of heavy tire sidewall submerged (~38cm)',
+          label: 'Small red lorry / truck cab',
+          observation:
+            'Floodwater covers the lower wheel hubs and approaches the lower front bumper line (~35-40 cm).',
         },
         {
-          label: 'Foreground Concrete Kerb (~15cm)',
-          observation: 'Completely submerged; tall vehicle illusion risk for sedans',
+          label: 'Foreground road kerb / verge',
+          observation:
+            'Roadside divider kerb is partially inundated with standing runoff water (~15 cm).',
         },
       ],
       floodTier: 'MID',
       limitationNote:
-        'Commercial lorries create bow waves that temporarily raise effective water depth by 5–10cm for nearby low vehicles.',
+        'Heavy downpour and spray blur distant vehicles, reducing precision of wheel rim submersion visual markers.',
       summaryBm:
-        'Amaran Banjir Kilat (Shah Alam): Anggaran kedalaman air ~38cm. Lori boleh lalu tetapi BERBAHAYA untuk sedan & SUV.',
+        'Banjir kilat paras sederhana (~38 cm) menenggelamkan sebahagian roda lori kecil; berbahaya kepada kenderaan sedan dan motosikal.',
       summaryEn:
-        'Flash Flood Warning (Shah Alam): Est. water depth ~38cm. Lorries can pass, but DANGEROUS for sedans & SUVs.',
+        'Mid-tier flash flood (~38 cm) partially submerging small lorry wheels; hazardous for sedans and motorcycles.',
     },
   },
   {
     id: 'night-glare',
     label: 'Night Glare',
-    location: 'Shah Alam Night Underpass',
+    location: 'Lebuhraya Persekutuan (Night)',
     imagePath: '/presets/night-glare.jpg',
     mapsBypassUrl:
-      'https://www.google.com/maps/dir/?api=1&destination=Shah+Alam+Selangor&travelmode=driving',
+      'https://www.google.com/maps/dir/?api=1&destination=Federal+Highway+Kuala+Lumpur&travelmode=driving',
     analysis: {
-      estimatedDepthCm: 55,
-      confidencePercent: 48,
+      estimatedDepthCm: 75,
+      depthMinCm: 55,
+      depthMaxCm: 105,
+      estimable: true,
+      imageIssues: ['night glare', 'low light', 'distance blur'],
+      confidencePercent: 50,
       confidenceLevel: 'LOW',
       anchors: [
         {
-          label: 'Submerged Vehicle Tail-Lights',
-          observation: 'Waterline reaches lower bumper & wheel-arch (~55cm)',
+          label: 'Submerged sedan (left mid-ground)',
+          observation:
+            'Floodwater reaches up to the bonnet and near the lower window line, fully submerging wheels and wheel arches (~70–85 cm).',
         },
         {
-          label: 'Nighttime Headlight Glare',
-          observation: 'Heavy specular reflection obscures road kerb & drain edges',
+          label: 'Road kerbs and islands',
+          observation:
+            'Standard 15 cm kerbs and divider outlines are completely submerged beneath turbid water.',
         },
       ],
       floodTier: 'HIGH',
       limitationNote:
-        'Low Confidence (48%): Severe nighttime glare, motion blur, and dark water reflections limit optical precision. Treat as high-risk.',
+        'Severe night-time lighting glare, low ambient illumination, and distance to the submerged vehicles limit precise measurement of the water level against vehicle panels.',
       summaryBm:
-        'Amaran Banjir Malam: Anggaran kedalaman ~55cm (Keyakinan Rendah). Elakkan laluan ini serta-merta.',
+        'BAHAYA: Banjir paras tinggi (~75 cm) menenggelamkan sebahagian besar badan kereta. Laluan tidak boleh dilalui oleh sebarang kenderaan.',
       summaryEn:
-        'Night Flood Warning: Est. depth ~55cm (Low Confidence due to glare). Avoid this route immediately.',
+        'DANGER: High-tier floodwater (~75 cm) submerging vehicles past wheel arches towards window lines. Impassable to all vehicular traffic.',
     },
   },
   {
     id: 'apu-campus-dry',
     label: 'APU Campus Dry',
-    location: 'APU Block C, Bukit Jalil',
+    location: 'APU, Bukit Jalil',
     imagePath: '/presets/apu-campus-dry.jpg',
     mapsBypassUrl:
       'https://www.google.com/maps/dir/?api=1&destination=Asia+Pacific+University+Bukit+Jalil&travelmode=driving',
     analysis: {
       estimatedDepthCm: 0,
-      confidencePercent: 96,
+      depthMinCm: 0,
+      depthMaxCm: 0,
+      estimable: true,
+      imageIssues: [],
+      confidencePercent: 95,
       confidenceLevel: 'HIGH',
       anchors: [
         {
-          label: 'Standard JKR Road Kerb (~15cm)',
-          observation: 'Fully exposed & dry above asphalt surface',
+          label: 'Road asphalt surface',
+          observation:
+            'Asphalt road is completely dry with visible tire marks and clear lane markings.',
         },
         {
-          label: 'Storm Drain Grate',
-          observation: 'Clear drainage with zero standing water accumulation',
+          label: 'JKR concrete kerb',
+          observation:
+            'Roadside concrete kerb (~15 cm) is fully exposed with dry adjacent turf and landscaping.',
         },
       ],
       floodTier: 'LOW',
       limitationNote:
-        'Baseline dry-road calibration. Optical depth reading is 0cm with clear visibility.',
-      summaryBm:
-        'Status Jalan (APU Bukit Jalil): Jalan kering (0cm). Selamat untuk semua jenis kenderaan.',
+        'Clear daylight conditions with unobstructed view; road surface is completely dry.',
+      summaryBm: 'Jalan raya kering sepenuhnya dan tiada tanda takungan air atau banjir.',
       summaryEn:
-        'Road Status (APU Bukit Jalil): Dry road surface (0cm). Safe for all vehicle classes.',
+        'The road is completely dry with no standing water or flood conditions detected.',
     },
   },
 ];

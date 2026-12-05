@@ -1,8 +1,12 @@
 import type { NextConfig } from "next";
 
+const devOrigins = process.env.DEV_ORIGINS
+  ? process.env.DEV_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+  : [];
+
 const nextConfig: NextConfig = {
   /* config options here */
-  allowedDevOrigins: ['10.210.219.9'],
+  allowedDevOrigins: devOrigins,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

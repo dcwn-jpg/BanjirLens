@@ -45,7 +45,14 @@ export default function HomePage() {
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [whatsappFallbackText, setWhatsappFallbackText] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const aboutButtonRef = useRef<HTMLButtonElement>(null);
+
+  const closeAbout = () => {
+    setAboutOpen(false);
+    setTimeout(() => aboutButtonRef.current?.focus(), 0);
+  };
 
   const activePreset = useMemo(
     () => PRESETS.find((p) => p.id === selectedPresetId) ?? PRESETS[0],
@@ -200,7 +207,7 @@ export default function HomePage() {
       `Vehicle: ${activeSpec.label} (Limit: ${activeSpec.safeLimitCm}cm)`,
       verdict.status === 'UNKNOWN'
         ? 'Cannot assess this photo. Do not rely on it.'
-        : `Est. Water Depth: ~${verdict.displayDepthLabel} | Verdict: *${verdict.headline}*`,
+        : `Est. water depth: ${/[-–]/.test(verdict.displayDepthLabel) ? verdict.displayDepthLabel : `~${verdict.displayDepthLabel}`} | Verdict: *${verdict.headline}*`,
       verdict.totalDamageRm > 0
         ? `Est. Hydrolock Risk: ${formatRm(verdict.totalDamageRm)}`
         : '',
@@ -299,6 +306,15 @@ export default function HomePage() {
               </div>
             )}
           </div>
+
+          <button
+            ref={aboutButtonRef}
+            type="button"
+            onClick={() => setAboutOpen(true)}
+            className="self-start text-xs font-medium text-slate-400 transition hover:text-slate-200 sm:self-center"
+          >
+            About &amp; sources
+          </button>
         </div>
       </header>
 
@@ -426,6 +442,10 @@ export default function HomePage() {
                 </div>
               )}
             </section>
+
+            <p className="-mt-3 px-1 text-xs text-slate-400">
+              Estimated from the photo, not measured. See the AI Optical Limitation note.
+            </p>
 
             {/* Interactive 3D Street-Flood Cross-Section */}
             <Flood3DViewer
@@ -666,6 +686,92 @@ export default function HomePage() {
           </div>
         </div>
       </main>
+
+      {aboutOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="about-modal-title"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeAbout();
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={closeAbout}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[#263248] bg-[#161F30] p-5 text-slate-200 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#263248] pb-3">
+              <h2 id="about-modal-title" className="text-base font-bold text-white">
+                About &amp; sources
+              </h2>
+              <button
+                type="button"
+                autoFocus
+                onClick={closeAbout}
+                className="rounded-md border border-[#263248] bg-[#0B1120] px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs leading-relaxed text-slate-300">
+              <div>
+                <h3 className="mb-1 font-semibold text-white">What this does</h3>
+                <p>
+                  BanjirLens MY estimates floodwater depth from a street photo and shows whether it
+                  is passable for four vehicle classes. The estimate comes from an AI vision model;
+                  the verdict and repair figures are calculated by fixed rules in code, not by the
+                  AI.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="mb-1 font-semibold text-white">AI and tools</h3>
+                <p>
+                  Google Gemini vision model for depth estimation (free tier; uploaded photos may
+                  be used by Google to improve its products). Hi3D Agent for the 3D vehicle and
+                  measuring-pole models, generated during the Hi3D Creator Workshop. Antigravity
+                  CLI and Claude used as coding and planning assistants. Built with Next.js and
+                  three.js. Example photo results were captured in advance; live uploads are
+                  analysed on demand by a lighter model and may differ.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="mb-1 font-semibold text-white">Data and photos</h3>
+                <p>
+                  Example photos are from news, social media and the builder&apos;s own camera, used
+                  for demonstration. Repair costs are conservative estimates, not quotes.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="mb-1 font-semibold text-white">Limitations</h3>
+                <p>
+                  Depth is optical and approximate; murky water can hide open drains and potholes;
+                  night glare, heavy rain, composite or screenshot images and photos with no scale
+                  reference reduce reliability; low-confidence results are flagged and never shown
+                  as safe; the 3D view is illustrative, not to scale.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="mb-1 font-semibold text-white">Not an official warning</h3>
+                <p>
+                  Not affiliated with MySiren, JPS, DBKL or any authority. Do not rely on it for
+                  safety decisions.
+                </p>
+              </div>
+
+              <p className="border-t border-[#263248] pt-3 text-[11px] text-slate-400">
+                Built for the ATOX x TAMAPUSC Malaysia AI Hackathon 2026.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
