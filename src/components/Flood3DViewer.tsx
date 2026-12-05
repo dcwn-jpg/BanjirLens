@@ -1,14 +1,21 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Box, Layers, RotateCcw } from 'lucide-react';
 import { PassabilityStatus, VehicleId } from '@/lib/types';
 import { VEHICLE_SPECS, VehicleProfile } from '@/lib/vehiclePhysics';
 
+const Water3DView = dynamic(() => import('./Water3DView'), { ssr: false });
+
 type ViewerMode = 'adas' | 'diorama';
+type AdasSubMode = 'gauge' | '3d';
 
 interface Flood3DViewerProps {
   estimatedDepthCm: number;
+  depthMinCm?: number;
+  depthMaxCm?: number;
+  displayDepthLabel?: string;
   vehicleLabel: string;
   safeLimitCm: number;
   status: PassabilityStatus;
@@ -19,6 +26,9 @@ interface Flood3DViewerProps {
 
 export default function Flood3DViewer({
   estimatedDepthCm,
+  depthMinCm,
+  depthMaxCm,
+  displayDepthLabel,
   vehicleLabel,
   safeLimitCm,
   status,
@@ -27,6 +37,7 @@ export default function Flood3DViewer({
   vehicle,
 }: Flood3DViewerProps) {
   const [mode, setMode] = useState<ViewerMode>('adas');
+  const [adasSubMode, setAdasSubMode] = useState<AdasSubMode>('gauge');
   const [modelAvailable, setModelAvailable] = useState<boolean | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
 
@@ -63,6 +74,7 @@ export default function Flood3DViewer({
   }, [modelSrc]);
 
   const depthCm = Math.max(0, Math.round(estimatedDepthCm));
+  const depthText = displayDepthLabel ?? `${depthCm} cm`;
   const jkrKerbCm = 15;
 
   // ADAS 3D viewport overlay calibrated to vehicle side profile
@@ -70,9 +82,26 @@ export default function Flood3DViewer({
   const fixedOrbit = `${theta}deg 90deg auto`;
   const adasWaterPct = Math.min(100, groundPct + depthCm * (heightPct / realHeightCm));
   const adasIntakePct = Math.min(100, groundPct + safeLimitCm * (heightPct / realHeightCm));
+  const hasRangeBand =
+    typeof depthMinCm === 'number' &&
+    typeof depthMaxCm === 'number' &&
+    depthMaxCm - depthMinCm >= 6;
+  const adasMinPct = hasRangeBand
+    ? Math.min(100, groundPct + Math.max(0, depthMinCm) * (heightPct / realHeightCm))
+    : 0;
+  const adasMaxPct = hasRangeBand
+    ? Math.min(100, groundPct + Math.max(0, depthMaxCm) * (heightPct / realHeightCm))
+    : 0;
 
   const statusColors =
-    status === 'DANGER'
+    status === 'UNKNOWN'
+      ? {
+          waterOverlay: 'border-slate-500/50 bg-slate-500/10',
+          intakeLine: 'border-slate-500 text-slate-300',
+          intakeBadge: 'bg-slate-700/60 border-slate-500/40 text-slate-200',
+          hudFill: 'bg-slate-500/40',
+        }
+      : status === 'DANGER'
       ? {
           waterOverlay: 'border-red-400/80 bg-red-500/25',
           intakeLine: 'border-red-400 text-red-300 animate-pulse',
@@ -94,10 +123,21 @@ export default function Flood3DViewer({
           };
 
   // Bottom HUD bar scale
-  const maxScaleCm = Math.max(80, depthCm + 10, safeLimitCm + 10);
+  const maxScaleCm = Math.max(
+    80,
+    depthCm + 10,
+    safeLimitCm + 10,
+    typeof depthMaxCm === 'number' ? depthMaxCm + 10 : 0
+  );
   const waterPct = Math.min(100, Math.round((depthCm / maxScaleCm) * 100));
   const kerbPct = Math.min(100, Math.round((jkrKerbCm / maxScaleCm) * 100));
   const intakePct = Math.min(100, Math.round((safeLimitCm / maxScaleCm) * 100));
+  const hudMinPct = hasRangeBand
+    ? Math.min(100, Math.round((Math.max(0, depthMinCm) / maxScaleCm) * 100))
+    : 0;
+  const hudMaxPct = hasRangeBand
+    ? Math.min(100, Math.round((Math.max(0, depthMaxCm) / maxScaleCm) * 100))
+    : 0;
 
   return (
     <div className="rounded-xl border border-[#263248] bg-[#161F30] p-4">
@@ -112,11 +152,47 @@ export default function Flood3DViewer({
         </div>
 
         {/* Mode Toggle Pill */}
-        <div
-          role="tablist"
-          aria-label="3D Viewer Mode"
-          className="inline-flex rounded-lg border border-[#263248] bg-[#0B1120] p-0.5 text-xs"
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          {mode === 'adas' && (
+            <div
+              role="tablist"
+              aria-label="ADAS View Type"
+              className="inline-flex rounded-lg border border-[#263248] bg-[#0B1120] p-0.5 text-xs"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={adasSubMode === 'gauge'}
+                onClick={() => setAdasSubMode('gauge')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                  adasSubMode === 'gauge'
+                    ? 'bg-slate-700 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Gauge
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={adasSubMode === '3d'}
+                onClick={() => setAdasSubMode('3d')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                  adasSubMode === '3d'
+                    ? 'bg-slate-700 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                3D
+              </button>
+            </div>
+          )}
+
+          <div
+            role="tablist"
+            aria-label="3D Viewer Mode"
+            className="inline-flex rounded-lg border border-[#263248] bg-[#0B1120] p-0.5 text-xs"
+          >
           <button
             type="button"
             role="tab"
@@ -144,10 +220,23 @@ export default function Flood3DViewer({
             15cm Kerb Diorama
           </button>
         </div>
+        </div>
       </div>
 
       {/* 3D Canvas or Clean Fallback */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#263248] bg-[#0B1120]">
+      {mode === 'adas' && adasSubMode === '3d' ? (
+        <Water3DView
+          modelPath={activeVehicle.modelPath}
+          realHeightCm={realHeightCm}
+          depthCm={depthCm}
+          depthMinCm={depthMinCm}
+          depthMaxCm={depthMaxCm}
+          safeLimitCm={safeLimitCm}
+          status={status}
+        />
+      ) : (
+        <>
+          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#263248] bg-[#0B1120]">
         {modelAvailable && viewerReady ? (
           mode === 'adas' ? (
             <model-viewer
@@ -206,29 +295,48 @@ export default function Flood3DViewer({
         {/* ADAS Dynamic Rising Water-Level Overlay & Air Intake Limit Line */}
         {mode === 'adas' && (
           <div className="pointer-events-none absolute inset-0">
-            {/* Translucent Rising Water Plane (0–90cm scale) */}
-            {depthCm > 0 && (
-              <div
-                className={`absolute right-0 bottom-0 left-0 border-t transition-all duration-500 ${statusColors.waterOverlay}`}
-                style={{ height: `${adasWaterPct}%` }}
-              >
-                <span className="absolute top-1.5 left-3 rounded bg-[#0B1120]/80 px-2 py-0.5 text-[11px] font-medium text-sky-200">
-                  Water Level: {depthCm} cm
+            {status === 'UNKNOWN' ? (
+              <div className="flex h-full items-center justify-center">
+                <span className="rounded-lg border border-slate-600/60 bg-[#0B1120]/85 px-3 py-1.5 text-xs font-medium text-slate-300 backdrop-blur-sm">
+                  No reliable depth for this photo
                 </span>
               </div>
-            )}
+            ) : (
+              <>
+                {/* Translucent Rising Water Plane (0–90cm scale) */}
+                {hasRangeBand && adasMaxPct > adasMinPct && (
+                  <div
+                    className={`absolute right-0 left-0 border-y border-dashed opacity-45 transition-all duration-500 ${statusColors.waterOverlay}`}
+                    style={{
+                      bottom: `${adasMinPct}%`,
+                      height: `${adasMaxPct - adasMinPct}%`,
+                    }}
+                  />
+                )}
+                {depthCm > 0 && (
+                  <div
+                    className={`absolute right-0 bottom-0 left-0 border-t transition-all duration-500 ${statusColors.waterOverlay}`}
+                    style={{ height: `${adasWaterPct}%` }}
+                  >
+                    <span className="absolute top-1.5 left-3 rounded bg-[#0B1120]/80 px-2 py-0.5 text-[11px] font-medium text-sky-200">
+                      Water Level: {depthText}
+                    </span>
+                  </div>
+                )}
 
-            {/* Dashed Horizontal Safe Wading Limit Reference Line */}
-            <div
-              className={`absolute right-0 left-0 border-t-2 border-dashed transition-all duration-300 ${statusColors.intakeLine}`}
-              style={{ bottom: `${adasIntakePct}%` }}
-            >
-              <span
-                className={`absolute -top-6 right-3 rounded border px-2 py-0.5 text-[11px] font-semibold backdrop-blur-sm ${statusColors.intakeBadge}`}
-              >
-                Safe Wading Limit ({safeLimitCm}cm)
-              </span>
-            </div>
+                {/* Dashed Horizontal Safe Wading Limit Reference Line */}
+                <div
+                  className={`absolute right-0 left-0 border-t-2 border-dashed transition-all duration-300 ${statusColors.intakeLine}`}
+                  style={{ bottom: `${adasIntakePct}%` }}
+                >
+                  <span
+                    className={`absolute -top-6 right-3 rounded border px-2 py-0.5 text-[11px] font-semibold backdrop-blur-sm ${statusColors.intakeBadge}`}
+                  >
+                    Safe Wading Limit ({safeLimitCm}cm)
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -236,6 +344,8 @@ export default function Flood3DViewer({
       <p className="mt-1.5 text-right text-[11px] text-slate-400">
         Illustrative scale, not to measure
       </p>
+        </>
+      )}
 
       {/* HUD Comparison Bar: JKR Kerb (15cm) vs Vehicle Intake Limit vs Water Level */}
       <div className="mt-4 rounded-lg border border-[#263248] bg-[#0B1120] p-3">
@@ -250,6 +360,17 @@ export default function Flood3DViewer({
             className={`h-full transition-all duration-300 ${statusColors.hudFill}`}
             style={{ width: `${waterPct}%` }}
           />
+          {status !== 'UNKNOWN' && hasRangeBand && hudMaxPct > hudMinPct && (
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 opacity-70"
+              style={{
+                left: `${hudMinPct}%`,
+                width: `${hudMaxPct - hudMinPct}%`,
+                backgroundImage:
+                  'repeating-linear-gradient(45deg, rgba(255,255,255,0.22) 0, rgba(255,255,255,0.22) 4px, transparent 4px, transparent 8px)',
+              }}
+            />
+          )}
           {/* JKR Kerb Marker (15cm) */}
           <div
             className="absolute top-0 bottom-0 w-0.5 bg-amber-400"
@@ -277,7 +398,7 @@ export default function Flood3DViewer({
           </div>
           <div className="rounded border border-[#263248] bg-[#161F30] px-2.5 py-1.5">
             <span className="block text-[11px] text-sky-400">Est. Water Level</span>
-            <span className="font-semibold text-slate-100">{depthCm} cm</span>
+            <span className="font-semibold text-slate-100">{depthText}</span>
           </div>
         </div>
       </div>

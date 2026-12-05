@@ -41,7 +41,9 @@ export default function HomePage() {
   const [customAnalysis, setCustomAnalysis] = useState<FloodAnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [whatsappFallbackText, setWhatsappFallbackText] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activePreset = useMemo(
@@ -49,7 +51,7 @@ export default function HomePage() {
     [selectedPresetId]
   );
 
-  const activeImage = customImageUrl ?? activePreset.imagePath;
+  const activeImage = pendingImageUrl ?? customImageUrl ?? activePreset.imagePath;
   const activeAnalysis = customAnalysis ?? activePreset.analysis;
   const activeSpec = VEHICLE_SPECS[selectedVehicle];
 
@@ -58,71 +60,143 @@ export default function HomePage() {
       evaluatePassability(
         activeSpec,
         activeAnalysis.estimatedDepthCm,
-        activeAnalysis.confidencePercent
+        activeAnalysis.confidencePercent,
+        {
+          depthMaxCm: activeAnalysis.depthMaxCm,
+          estimable: activeAnalysis.estimable,
+          depthMinCm: activeAnalysis.depthMinCm,
+        }
       ),
-    [activeSpec, activeAnalysis.estimatedDepthCm, activeAnalysis.confidencePercent]
+    [
+      activeSpec,
+      activeAnalysis.estimatedDepthCm,
+      activeAnalysis.confidencePercent,
+      activeAnalysis.depthMaxCm,
+      activeAnalysis.estimable,
+      activeAnalysis.depthMinCm,
+    ]
   );
 
   const handleSelectPreset = (presetId: string) => {
     setSelectedPresetId(presetId);
     setCustomImageUrl(null);
     setCustomAnalysis(null);
+    setPendingImageUrl(null);
     setApiError(null);
+    setWhatsappFallbackText(null);
   };
+
+  const downscaleImageToJpeg = (
+    dataUrl: string,
+    maxSide = 1280,
+    quality = 0.85
+  ): Promise<{ dataUrl: string; base64: string; mimeType: 'image/jpeg' }> =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const longest = Math.max(img.width, img.height);
+        const scale = longest > maxSide ? maxSide / longest : 1;
+        const targetWidth = Math.max(1, Math.round(img.width * scale));
+        const targetHeight = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+        const jpegDataUrl = canvas.toDataURL('image/jpeg', quality);
+        const [, base64 = ''] = jpegDataUrl.split(',');
+        resolve({ dataUrl: jpegDataUrl, base64, mimeType: 'image/jpeg' });
+      };
+      img.onerror = () => reject(new Error('Failed to load image for resizing.'));
+      img.src = dataUrl;
+    });
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setApiError(null);
+    setWhatsappFallbackText(null);
     setIsAnalyzing(true);
 
     const reader = new FileReader();
     reader.onload = async () => {
-      try {
-        const dataUrl = reader.result as string;
-        setCustomImageUrl(dataUrl);
+      const rawDataUrl = reader.result as string;
+      setPendingImageUrl(rawDataUrl);
 
-        const [header, base64] = dataUrl.split(',');
-        const mimeMatch = header.match(/data:(.*?);base64/);
-        const mimeType = mimeMatch ? mimeMatch[1] : file.type || 'image/jpeg';
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+
+      try {
+        const { dataUrl, base64, mimeType } = await downscaleImageToJpeg(rawDataUrl, 1280, 0.85);
 
         const res = await fetch('/api/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageBase64: base64, mimeType }),
+          signal: controller.signal,
         });
 
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(data.error || 'Failed to analyze image');
+          throw new Error(
+            typeof data?.error === 'string' && data.error
+              ? data.error
+              : "Couldn't analyze this photo. Try again or pick an example."
+          );
         }
 
+        setCustomImageUrl(dataUrl);
         setCustomAnalysis(data as FloodAnalysisResult);
       } catch (err) {
-        setApiError(
-          err instanceof Error ? err.message : 'Unable to analyze uploaded image.'
-        );
+        setCustomImageUrl(null);
+        setCustomAnalysis(null);
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setApiError('The AI service is busy right now. Please try again in a moment.');
+        } else {
+          setApiError(
+            err instanceof Error && err.message
+              ? err.message
+              : "Couldn't analyze this photo. Try again or pick an example."
+          );
+        }
       } finally {
+        clearTimeout(timeoutId);
+        setPendingImageUrl(null);
         setIsAnalyzing(false);
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
+    };
+    reader.onerror = () => {
+      setPendingImageUrl(null);
+      setIsAnalyzing(false);
+      setApiError("Couldn't analyze this photo. Try again or pick an example.");
+      if (fileInputRef.current) fileInputRef.current.value = '';
     };
     reader.readAsDataURL(file);
   };
 
   const handleCopyWhatsApp = async () => {
     const statusEmoji =
-      verdict.status === 'SAFE'
-        ? '🟢'
-        : verdict.status === 'CAUTION'
-          ? '🟡'
-          : '🔴';
+      verdict.status === 'UNKNOWN'
+        ? '⚪'
+        : verdict.status === 'SAFE'
+          ? '🟢'
+          : verdict.status === 'CAUTION'
+            ? '🟡'
+            : '🔴';
     const locationLabel = customImageUrl ? 'Custom Street Photo' : activePreset.location;
     const text = [
       `${statusEmoji} *BanjirLens MY Alert — ${locationLabel}*`,
       `Vehicle: ${activeSpec.label} (Limit: ${activeSpec.safeLimitCm}cm)`,
-      `Est. Water Depth: ~${verdict.estimatedDepthCm}cm | Verdict: *${verdict.headline}*`,
+      verdict.status === 'UNKNOWN'
+        ? 'Cannot assess this photo. Do not rely on it.'
+        : `Est. Water Depth: ~${verdict.displayDepthLabel} | Verdict: *${verdict.headline}*`,
       verdict.totalDamageRm > 0
         ? `Est. Hydrolock Risk: ${formatRm(verdict.totalDamageRm)}`
         : '',
@@ -133,13 +207,41 @@ export default function HomePage() {
       .filter(Boolean)
       .join('\n');
 
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (typeof window !== 'undefined' && window.isSecureContext && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.pointerEvents = 'none';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (!ok) {
+          throw new Error('execCommand copy failed');
+        }
+      }
+      setWhatsappFallbackText(null);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      setWhatsappFallbackText(text);
+    }
   };
 
   const verdictStyles =
-    verdict.status === 'SAFE'
+    verdict.status === 'UNKNOWN'
+      ? {
+          container: 'border-slate-500/70 bg-slate-800/80',
+          badge: 'bg-slate-600/30 text-slate-200 border-slate-400/40',
+          icon: <AlertTriangle className="h-6 w-6 text-slate-300" />,
+        }
+      : verdict.status === 'SAFE'
       ? {
           container: 'border-emerald-500/70 bg-[#064E3B]/70',
           badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40',
@@ -181,6 +283,22 @@ export default function HomePage() {
                 AI Flash-Flood Passability & 3D Depth Triage
               </p>
             </div>
+
+            {whatsappFallbackText && (
+              <div className="rounded-xl border border-[#263248] bg-[#161F30] p-3">
+                <p className="mb-1.5 text-xs font-medium text-slate-300">
+                  Press and hold to copy
+                </p>
+                <textarea
+                  readOnly
+                  autoFocus
+                  rows={4}
+                  value={whatsappFallbackText}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded-lg border border-[#263248] bg-[#0B1120] p-2 text-xs text-slate-200 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           {/* 1-Click Preset Pills */}
@@ -279,7 +397,7 @@ export default function HomePage() {
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${verdictStyles.badge}`}
                       >
-                        Est. {verdict.estimatedDepthCm} cm vs {verdict.safeLimitCm} cm Limit
+                        Est. {verdict.displayDepthLabel} vs {verdict.safeLimitCm} cm Limit
                       </span>
                     </div>
                     <p className="mt-1 text-sm text-slate-200">{verdict.reason}</p>
@@ -323,6 +441,7 @@ export default function HomePage() {
             {/* Interactive 3D Street-Flood Cross-Section */}
             <Flood3DViewer
               estimatedDepthCm={verdict.estimatedDepthCm}
+              displayDepthLabel={verdict.displayDepthLabel}
               vehicleLabel={activeSpec.label}
               safeLimitCm={activeSpec.safeLimitCm}
               vehicleId={selectedVehicle}
@@ -356,6 +475,22 @@ export default function HomePage() {
                 <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
               </a>
             </div>
+
+            {whatsappFallbackText && (
+              <div className="rounded-xl border border-[#263248] bg-[#161F30] p-3">
+                <p className="mb-1.5 text-xs font-medium text-slate-300">
+                  Press and hold to copy
+                </p>
+                <textarea
+                  readOnly
+                  autoFocus
+                  rows={4}
+                  value={whatsappFallbackText}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded-lg border border-[#263248] bg-[#0B1120] p-2 text-xs text-slate-200 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           {/* Left Column on Desktop / Second on Mobile: Photo + Upload + Anchors + AI Limitation */}
@@ -393,6 +528,16 @@ export default function HomePage() {
                 )}
               </div>
 
+              {!customImageUrl && !pendingImageUrl && (
+                <div className="mt-2 flex items-center">
+                  <span className="inline-flex items-center rounded-full border border-[#263248] bg-[#0B1120] px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
+                    {activePreset.provenance === 'live'
+                      ? 'Live Gemini output'
+                      : 'Cached demo value'}
+                  </span>
+                </div>
+              )}
+
               {/* Custom Image Upload */}
               <div className="mt-3">
                 <input
@@ -412,9 +557,26 @@ export default function HomePage() {
                   {isAnalyzing ? 'Analyzing Photo...' : 'Upload Custom Flood Photo (Gemini Vision)'}
                 </button>
                 {apiError && (
-                  <p className="mt-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
-                    {apiError}
-                  </p>
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                    <span>{apiError}</span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="rounded border border-red-400/50 bg-red-500/20 px-2 py-0.5 font-semibold text-red-100 hover:bg-red-500/30"
+                      >
+                        Try again
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setApiError(null)}
+                        aria-label="Dismiss error"
+                        className="text-red-300 hover:text-white"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -451,6 +613,18 @@ export default function HomePage() {
                     <p className="mt-0.5 text-xs text-amber-100/90">
                       {activeAnalysis.limitationNote}
                     </p>
+                    {activeAnalysis.imageIssues && activeAnalysis.imageIssues.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {activeAnalysis.imageIssues.map((issue, idx) => (
+                          <span
+                            key={`${issue}-${idx}`}
+                            className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-200"
+                          >
+                            {issue}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

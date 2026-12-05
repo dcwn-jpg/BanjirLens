@@ -15,7 +15,7 @@ export interface VehicleSpec {
   damageBreakdown: DamageItem[];
 }
 
-export type PassabilityStatus = 'SAFE' | 'CAUTION' | 'DANGER';
+export type PassabilityStatus = 'SAFE' | 'CAUTION' | 'DANGER' | 'UNKNOWN';
 
 export interface VerdictResult {
   status: PassabilityStatus;
@@ -23,6 +23,7 @@ export interface VerdictResult {
   reason: string;
   headline: string;
   estimatedDepthCm: number;
+  displayDepthLabel: string;
   safeLimitCm: number;
   cautionLimitCm: number;
   totalDamageRm: number;
@@ -46,6 +47,10 @@ export interface FloodAnalysisResult {
   limitationNote: string;
   summaryBm: string;
   summaryEn: string;
+  depthMinCm?: number;
+  depthMaxCm?: number;
+  estimable?: boolean;
+  imageIssues?: string[];
 }
 
 export interface PresetItem {
@@ -55,4 +60,6 @@ export interface PresetItem {
   imagePath: string;
   mapsBypassUrl: string;
   analysis: FloodAnalysisResult;
+  provenance?: 'live' | 'cached';
+  capturedAt?: string;
 }

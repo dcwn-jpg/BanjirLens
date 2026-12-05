@@ -2,12 +2,33 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type, Schema } from '@google/genai';
 import { FloodAnalysisResult } from '@/lib/types';
 
+export const maxDuration = 60;
+
+const PRIMARY_MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.8-flash';
+
 const analysisSchema: Schema = {
   type: Type.OBJECT,
   properties: {
     estimatedDepthCm: {
       type: Type.INTEGER,
       description: 'Estimated floodwater depth in centimeters (0 if dry).',
+    },
+    depthMinCm: {
+      type: Type.INTEGER,
+      description: 'Minimum plausible floodwater depth in centimeters.',
+    },
+    depthMaxCm: {
+      type: Type.INTEGER,
+      description: 'Maximum plausible floodwater depth in centimeters.',
+    },
+    estimable: {
+      type: Type.BOOLEAN,
+      description: 'Whether floodwater depth can be reasonably estimated from the image.',
+    },
+    imageIssues: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'List of image quality or framing issues (may be empty).',
     },
     confidencePercent: {
       type: Type.INTEGER,
@@ -52,6 +73,10 @@ const analysisSchema: Schema = {
   },
   required: [
     'estimatedDepthCm',
+    'depthMinCm',
+    'depthMaxCm',
+    'estimable',
+    'imageIssues',
     'confidencePercent',
     'confidenceLevel',
     'anchors',
@@ -100,30 +125,94 @@ Rules:
 2. Set floodTier to "LOW" if <15cm, "MID" if 15–44cm, and "HIGH" if >=45cm.
 3. If the image is blurry, dark, has heavy night glare, or lacks clear anchors, lower confidencePercent (<60), set confidenceLevel to "LOW", and explain why in limitationNote.
 4. Provide 2–3 concise visual anchors observed in the photo.
-5. Provide concise bilingual summaries (summaryBm and summaryEn).`;
+5. Provide concise bilingual summaries (summaryBm and summaryEn).
+6. If the image is a split-screen, collage, screenshot of multiple frames, or video grid, add "composite image" to imageIssues and lower confidencePercent below 60.
+7. If rain is very heavy, water is visibly moving or cascading, or there are no scale references (no vehicle, kerb, pole, or person), widen the range and bias estimatedDepthCm and depthMaxCm upward, and add the reason to imageIssues.
+8. If depth cannot be reasonably estimated, set estimable to false, confidencePercent below 40, and explain in limitationNote.
+9. Ensure depthMinCm <= estimatedDepthCm <= depthMaxCm. When confidence is HIGH, keep the range within about 5 cm of the estimate.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: prompt },
+    const retryDelaysMs = [1500, 3000];
+    const maxAttempts = 3;
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    let lastError: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const model =
+        attempt >= 2 && process.env.GEMINI_FALLBACK_MODEL
+          ? process.env.GEMINI_FALLBACK_MODEL
+          : PRIMARY_MODEL;
+
+      try {
+        response = await ai.models.generateContent({
+          model,
+          contents: [
             {
-              inlineData: {
-                data: imageBase64,
-                mimeType,
-              },
+              role: 'user',
+              parts: [
+                { text: prompt },
+                {
+                  inlineData: {
+                    data: imageBase64,
+                    mimeType,
+                  },
+                },
+              ],
             },
           ],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: analysisSchema,
+            temperature: 0.2,
+          },
+        });
+        break;
+      } catch (err) {
+        lastError = err;
+        console.error(`Gemini API attempt ${attempt} failed:`, err);
+
+        const errStatus =
+          typeof err === 'object' && err !== null && 'status' in err
+            ? Number((err as { status?: unknown }).status)
+            : undefined;
+        const errMessage = err instanceof Error ? err.message : String(err);
+        const isRetryable =
+          errStatus === 503 ||
+          errStatus === 429 ||
+          errMessage.includes('UNAVAILABLE') ||
+          errMessage.toLowerCase().includes('high demand');
+
+        if (attempt < maxAttempts && isRetryable) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt - 1]));
+          continue;
+        }
+
+        if (isRetryable) {
+          return NextResponse.json(
+            {
+              error: 'The AI service is busy right now. Please try again in a moment.',
+              retryable: true,
+            },
+            { status: 503 }
+          );
+        }
+
+        return NextResponse.json(
+          { error: 'Failed to analyze flood image. Please try again.' },
+          { status: 500 }
+        );
+      }
+    }
+
+    if (!response) {
+      console.error('Gemini API exhausted retries:', lastError);
+      return NextResponse.json(
+        {
+          error: 'The AI service is busy right now. Please try again in a moment.',
+          retryable: true,
         },
-      ],
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: analysisSchema,
-        temperature: 0.2,
-      },
-    });
+        { status: 503 }
+      );
+    }
 
     const text = response.text;
     if (!text) {
@@ -134,11 +223,41 @@ Rules:
     }
 
     const parsed: FloodAnalysisResult = JSON.parse(text);
+
+    // Server-side validation & clamping
+    let minCm = typeof parsed.depthMinCm === 'number' ? parsed.depthMinCm : parsed.estimatedDepthCm;
+    let maxCm = typeof parsed.depthMaxCm === 'number' ? parsed.depthMaxCm : parsed.estimatedDepthCm;
+    if (minCm > maxCm) {
+      const tmp = minCm;
+      minCm = maxCm;
+      maxCm = tmp;
+    }
+    parsed.depthMinCm = Math.max(0, Math.round(minCm));
+    parsed.depthMaxCm = Math.max(parsed.depthMinCm, Math.round(maxCm));
+    parsed.estimatedDepthCm = Math.min(
+      parsed.depthMaxCm,
+      Math.max(parsed.depthMinCm, Math.round(parsed.estimatedDepthCm))
+    );
+
+    if (parsed.confidencePercent < 60) {
+      parsed.confidenceLevel = 'LOW';
+    }
+    if (parsed.confidencePercent < 40) {
+      parsed.estimable = false;
+    } else if (typeof parsed.estimable !== 'boolean') {
+      parsed.estimable = true;
+    }
+
+    if (!Array.isArray(parsed.imageIssues)) {
+      parsed.imageIssues = [];
+    }
+
     return NextResponse.json(parsed);
   } catch (error) {
     console.error('Analyze API error:', error);
-    const message =
-      error instanceof Error ? error.message : 'Failed to analyze flood image.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to analyze flood image. Please try again.' },
+      { status: 500 }
+    );
   }
 }

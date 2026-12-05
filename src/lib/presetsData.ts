@@ -1,6 +1,14 @@
-import { PresetItem } from './types';
+import { FloodAnalysisResult, PresetItem } from './types';
+import capturedPresetsData from './captured-presets.json';
 
-export const PRESETS: PresetItem[] = [
+interface CapturedPresetEntry {
+  analysis: FloodAnalysisResult;
+  timestamp: string;
+}
+
+const capturedPresets = capturedPresetsData as Record<string, CapturedPresetEntry>;
+
+const BASE_PRESETS: PresetItem[] = [
   {
     id: 'kl-empty-road',
     label: 'KL Empty Road',
@@ -122,3 +130,22 @@ export const PRESETS: PresetItem[] = [
     },
   },
 ];
+
+export const PRESETS: PresetItem[] = BASE_PRESETS.map((preset) => {
+  const filename = preset.imagePath.split('/').pop() ?? '';
+  const captured = filename ? capturedPresets[filename] : undefined;
+
+  if (captured?.analysis) {
+    return {
+      ...preset,
+      analysis: captured.analysis,
+      provenance: 'live',
+      capturedAt: captured.timestamp,
+    };
+  }
+
+  return {
+    ...preset,
+    provenance: 'cached',
+  };
+});
