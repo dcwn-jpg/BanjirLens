@@ -8,8 +8,7 @@ import { VEHICLE_SPECS, VehicleProfile } from '@/lib/vehiclePhysics';
 
 const Water3DView = dynamic(() => import('./Water3DView'), { ssr: false });
 
-type ViewerMode = 'adas' | 'diorama';
-type AdasSubMode = 'gauge' | '3d';
+type ViewerMode = 'gauge' | '3d' | 'street';
 
 interface Flood3DViewerProps {
   estimatedDepthCm: number;
@@ -36,8 +35,7 @@ export default function Flood3DViewer({
   vehicleId,
   vehicle,
 }: Flood3DViewerProps) {
-  const [mode, setMode] = useState<ViewerMode>('adas');
-  const [adasSubMode, setAdasSubMode] = useState<AdasSubMode>('gauge');
+  const [mode, setMode] = useState<ViewerMode>('3d');
   const [modelAvailable, setModelAvailable] = useState<boolean | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
 
@@ -50,7 +48,7 @@ export default function Flood3DViewer({
     VEHICLE_SPECS.sedan;
 
   const modelSrc =
-    mode === 'adas' ? activeVehicle.modelPath : '/models/street-diorama.glb';
+    mode === 'street' ? '/models/street-diorama.glb' : activeVehicle.modelPath;
 
   useEffect(() => {
     import('@google/model-viewer')
@@ -145,86 +143,62 @@ export default function Flood3DViewer({
         <div className="flex items-center gap-2">
           <Box className="h-4 w-4 text-sky-400" />
           <h3 className="text-sm font-semibold text-slate-100">
-            {mode === 'adas'
-              ? `ADAS 3D Clearance — ${activeVehicle.label}`
-              : '15cm JKR Kerb Diorama (30m Stretch)'}
+            {mode === 'street'
+              ? '15cm JKR Kerb Diorama (30m Stretch)'
+              : `ADAS 3D Clearance — ${activeVehicle.label}`}
           </h3>
         </div>
 
-        {/* Mode Toggle Pill */}
-        <div className="flex flex-wrap items-center gap-2">
-          {mode === 'adas' && (
-            <div
-              role="tablist"
-              aria-label="ADAS View Type"
-              className="inline-flex rounded-lg border border-[#263248] bg-[#0B1120] p-0.5 text-xs"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={adasSubMode === 'gauge'}
-                onClick={() => setAdasSubMode('gauge')}
-                className={`rounded-md px-2 py-1 font-medium transition-colors ${
-                  adasSubMode === 'gauge'
-                    ? 'bg-slate-700 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Gauge
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={adasSubMode === '3d'}
-                onClick={() => setAdasSubMode('3d')}
-                className={`rounded-md px-2 py-1 font-medium transition-colors ${
-                  adasSubMode === '3d'
-                    ? 'bg-slate-700 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                3D
-              </button>
-            </div>
-          )}
-
-          <div
-            role="tablist"
-            aria-label="3D Viewer Mode"
-            className="inline-flex rounded-lg border border-[#263248] bg-[#0B1120] p-0.5 text-xs"
-          >
+        {/* Single Segmented Control: Gauge | 3D | Street */}
+        <div
+          role="tablist"
+          aria-label="3D Viewer Mode"
+          className="inline-flex rounded-lg border border-[#263248] bg-[#0B1120] p-0.5 text-xs"
+        >
           <button
             type="button"
             role="tab"
-            aria-selected={mode === 'adas'}
-            onClick={() => setMode('adas')}
+            aria-selected={mode === 'gauge'}
+            onClick={() => setMode('gauge')}
             className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              mode === 'adas'
+              mode === 'gauge'
                 ? 'bg-sky-500 text-slate-950'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            ADAS Vehicle Clearance
+            Gauge
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={mode === 'diorama'}
-            onClick={() => setMode('diorama')}
+            aria-selected={mode === '3d'}
+            onClick={() => setMode('3d')}
             className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              mode === 'diorama'
+              mode === '3d'
                 ? 'bg-sky-500 text-slate-950'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            15cm Kerb Diorama
+            3D
           </button>
-        </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'street'}
+            onClick={() => setMode('street')}
+            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+              mode === 'street'
+                ? 'bg-sky-500 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            Street
+          </button>
         </div>
       </div>
 
       {/* 3D Canvas or Clean Fallback */}
-      {mode === 'adas' && adasSubMode === '3d' ? (
+      {mode === '3d' ? (
         <Water3DView
           modelPath={activeVehicle.modelPath}
           realHeightCm={realHeightCm}
@@ -238,7 +212,7 @@ export default function Flood3DViewer({
         <>
           <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#263248] bg-[#0B1120]">
         {modelAvailable && viewerReady ? (
-          mode === 'adas' ? (
+          mode === 'gauge' ? (
             <model-viewer
               src={modelSrc}
               alt={`ADAS 3D clearance model for ${activeVehicle.label} at ${depthCm}cm`}
@@ -293,7 +267,7 @@ export default function Flood3DViewer({
         )}
 
         {/* ADAS Dynamic Rising Water-Level Overlay & Air Intake Limit Line */}
-        {mode === 'adas' && (
+        {mode === 'gauge' && (
           <div className="pointer-events-none absolute inset-0">
             {status === 'UNKNOWN' ? (
               <div className="flex h-full items-center justify-center">
@@ -373,13 +347,13 @@ export default function Flood3DViewer({
           )}
           {/* JKR Kerb Marker (15cm) */}
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-amber-400"
+            className="absolute top-0 bottom-0 w-0.5 bg-slate-400"
             style={{ left: `${kerbPct}%` }}
             title="JKR Kerb: 15 cm"
           />
           {/* Vehicle Intake Limit Marker */}
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-emerald-400"
+            className="absolute top-0 bottom-0 w-0.5 bg-slate-200"
             style={{ left: `${intakePct}%` }}
             title={`${vehicleLabel} Intake Limit: ${safeLimitCm} cm`}
           />
@@ -387,17 +361,17 @@ export default function Flood3DViewer({
 
         <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs">
           <div className="rounded border border-[#263248] bg-[#161F30] px-2.5 py-1.5">
-            <span className="block text-[11px] text-amber-400">JKR Kerb</span>
+            <span className="block text-[11px] text-slate-400">JKR Kerb</span>
             <span className="font-semibold text-slate-100">15 cm</span>
           </div>
           <div className="rounded border border-[#263248] bg-[#161F30] px-2.5 py-1.5">
-            <span className="block text-[11px] text-emerald-400">
+            <span className="block text-[11px] text-slate-400">
               Safe Wading Limit
             </span>
             <span className="font-semibold text-slate-100">{safeLimitCm} cm</span>
           </div>
           <div className="rounded border border-[#263248] bg-[#161F30] px-2.5 py-1.5">
-            <span className="block text-[11px] text-sky-400">Est. Water Level</span>
+            <span className="block text-[11px] text-slate-400">Est. Water Level</span>
             <span className="font-semibold text-slate-100">{depthText}</span>
           </div>
         </div>

@@ -259,12 +259,7 @@ export default function HomePage() {
             icon: <ShieldAlert className="h-6 w-6 text-red-400" />,
           };
 
-  const confidenceBadgeClass =
-    activeAnalysis.confidenceLevel === 'HIGH'
-      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-      : activeAnalysis.confidenceLevel === 'MEDIUM'
-        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-        : 'border-red-500/40 bg-red-500/15 text-red-300';
+  const confidenceBadgeClass = 'border-[#263248] bg-[#0B1120] text-slate-400';
 
   return (
     <div className="min-h-screen bg-[#0B1120] text-slate-100">
@@ -299,27 +294,6 @@ export default function HomePage() {
                 />
               </div>
             )}
-          </div>
-
-          {/* 1-Click Preset Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {PRESETS.map((preset) => {
-              const isActive = !customImageUrl && selectedPresetId === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                    isActive
-                      ? 'bg-sky-400/20 text-sky-300 ring-1 ring-sky-400'
-                      : 'bg-[#161F30] text-slate-300 ring-1 ring-[#263248] hover:bg-slate-800'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
           </div>
         </div>
       </header>
@@ -360,7 +334,7 @@ export default function HomePage() {
                       >
                         {spec.label}
                       </div>
-                      <div className="text-[11px] text-slate-400">{spec.examples}</div>
+                      <div className="hidden text-[11px] text-slate-400 sm:block">{spec.examples}</div>
                     </div>
                   </div>
                   <span
@@ -384,29 +358,38 @@ export default function HomePage() {
           <div className="order-1 flex flex-col gap-5 lg:order-2 lg:col-span-7">
             {/* Passability Verdict Banner */}
             <section
-              className={`rounded-xl border p-4 transition-colors ${verdictStyles.container}`}
+              className={`rounded-xl border p-5 sm:p-6 transition-colors ${verdictStyles.container}`}
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5">{verdictStyles.icon}</div>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="mt-1 shrink-0 [&>svg]:h-8 [&>svg]:w-8">
+                    {verdictStyles.icon}
+                  </div>
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-xl font-extrabold tracking-tight text-white">
-                        {verdict.headline}
-                      </h2>
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${verdictStyles.badge}`}
-                      >
-                        Est. {verdict.displayDepthLabel} vs {verdict.safeLimitCm} cm Limit
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm text-slate-200">{verdict.reason}</p>
+                    <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                      {verdict.headline}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-slate-200">
+                      Safe up to {activeSpec.safeLimitCm} cm, dangerous above{' '}
+                      {activeSpec.cautionLimitCm} cm
+                    </p>
                     {verdict.lowConfidence && (
-                      <p className="mt-1.5 inline-block rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-xs font-bold tracking-wide text-amber-300">
+                      <p className="mt-2 inline-block rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-xs font-bold tracking-wide text-amber-300">
                         UNVERIFIED ESTIMATE: do not rely on this result
                       </p>
                     )}
                   </div>
+                </div>
+
+                <div className="text-right">
+                  <div className="text-3xl font-black tracking-tight text-white sm:text-4xl">
+                    {verdict.displayDepthLabel}
+                  </div>
+                  {verdict.lowConfidence && (
+                    <div className="mt-0.5 text-[11px] font-medium text-amber-300">
+                      worst-case estimate
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -415,9 +398,11 @@ export default function HomePage() {
                 <div className="mt-4 rounded-lg border border-white/10 bg-[#0B1120]/70 p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                      Estimated Hydrolock & Repair Exposure
+                      {verdict.status === 'CAUTION'
+                        ? 'Repair exposure if limit is exceeded'
+                        : 'Estimated hydrolock & repair exposure'}
                     </span>
-                    <span className="text-base font-extrabold text-red-300">
+                    <span className="text-base font-extrabold text-slate-100">
                       {formatRm(verdict.totalDamageRm)}
                     </span>
                   </div>
@@ -441,6 +426,8 @@ export default function HomePage() {
             {/* Interactive 3D Street-Flood Cross-Section */}
             <Flood3DViewer
               estimatedDepthCm={verdict.estimatedDepthCm}
+              depthMinCm={activeAnalysis.depthMinCm}
+              depthMaxCm={activeAnalysis.depthMaxCm}
               displayDepthLabel={verdict.displayDepthLabel}
               vehicleLabel={activeSpec.label}
               safeLimitCm={activeSpec.safeLimitCm}
@@ -496,15 +483,53 @@ export default function HomePage() {
           {/* Left Column on Desktop / Second on Mobile: Photo + Upload + Anchors + AI Limitation */}
           <div className="order-2 flex flex-col gap-4 lg:order-1 lg:col-span-5">
             <section className="rounded-xl border border-[#263248] bg-[#161F30] p-4">
+              {/* Examples Thumbnail Strip */}
+              <div className="mb-3">
+                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Examples
+                </span>
+                <div className="grid grid-cols-4 gap-2">
+                  {PRESETS.map((preset) => {
+                    const isActive = !customImageUrl && selectedPresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectPreset(preset.id)}
+                        className={`group overflow-hidden rounded-lg border text-left transition ${
+                          isActive
+                            ? 'border-sky-400 bg-sky-500/10 ring-1 ring-sky-400'
+                            : 'border-[#263248] bg-[#0B1120] hover:border-slate-600'
+                        }`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={preset.imagePath}
+                          alt={preset.label}
+                          className="h-11 w-full object-cover"
+                        />
+                        <span
+                          className={`block truncate px-1.5 py-1 text-[10px] font-medium ${
+                            isActive ? 'text-sky-300' : 'text-slate-300'
+                          }`}
+                        >
+                          {preset.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Eye className="h-4 w-4 text-sky-400" />
+                  <Eye className="h-4 w-4 text-slate-400" />
                   <h3 className="text-sm font-semibold text-slate-100">
                     {customImageUrl ? 'Custom Street Upload' : activePreset.location}
                   </h3>
                 </div>
                 <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${confidenceBadgeClass}`}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${confidenceBadgeClass}`}
                 >
                   {activeAnalysis.confidenceLevel} ({activeAnalysis.confidencePercent}%)
                 </span>
@@ -551,10 +576,10 @@ export default function HomePage() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isAnalyzing}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-sky-400/40 bg-[#0B1120] px-4 py-2.5 text-xs font-semibold text-sky-300 transition hover:border-sky-400 hover:bg-sky-500/10 disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
                 >
                   <Upload className="h-4 w-4" />
-                  {isAnalyzing ? 'Analyzing Photo...' : 'Upload Custom Flood Photo (Gemini Vision)'}
+                  {isAnalyzing ? 'Analyzing Photo...' : 'Upload Custom Flood Photo'}
                 </button>
                 {apiError && (
                   <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
@@ -591,7 +616,7 @@ export default function HomePage() {
                       key={`${anchor.label}-${idx}`}
                       className="rounded-lg border border-[#263248] bg-[#0B1120] px-3 py-2"
                     >
-                      <div className="text-xs font-semibold text-sky-300">
+                      <div className="text-xs font-semibold text-slate-100">
                         {anchor.label}
                       </div>
                       <div className="mt-0.5 text-xs text-slate-300">
@@ -602,15 +627,15 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* Explicit Amber AI Limitation Box */}
-              <div className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+              {/* Neutral AI Limitation Box */}
+              <div className="mt-4 rounded-lg border border-[#263248] bg-[#0B1120] p-3">
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
                   <div>
-                    <span className="text-xs font-semibold text-amber-300">
+                    <span className="text-xs font-semibold text-slate-200">
                       AI Optical Limitation
                     </span>
-                    <p className="mt-0.5 text-xs text-amber-100/90">
+                    <p className="mt-0.5 text-xs text-slate-300">
                       {activeAnalysis.limitationNote}
                     </p>
                     {activeAnalysis.imageIssues && activeAnalysis.imageIssues.length > 0 && (
@@ -618,7 +643,7 @@ export default function HomePage() {
                         {activeAnalysis.imageIssues.map((issue, idx) => (
                           <span
                             key={`${issue}-${idx}`}
-                            className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-200"
+                            className="rounded-full border border-[#263248] bg-[#161F30] px-2 py-0.5 text-[11px] font-medium text-slate-300"
                           >
                             {issue}
                           </span>

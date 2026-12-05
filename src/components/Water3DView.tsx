@@ -25,11 +25,6 @@ const STATUS_HEX: Record<PassabilityStatus, number> = {
   UNKNOWN: 0x64748b,
 };
 
-const SIDE_CAMERA_POS = new THREE.Vector3(460, 145, 0);
-const FRONT_CAMERA_POS = new THREE.Vector3(0, 145, 460);
-const REAR_CAMERA_POS = new THREE.Vector3(0, 145, -460);
-const TARGET_POS = new THREE.Vector3(0, 60, 0);
-
 function disposeObject3D(root: THREE.Object3D) {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
@@ -40,8 +35,71 @@ function disposeObject3D(root: THREE.Object3D) {
       } else if (mat) {
         mat.dispose();
       }
+    } else if (obj instanceof THREE.Sprite) {
+      obj.material.map?.dispose();
+      obj.material.dispose();
     }
   });
+}
+
+function createTextSprite(text: string, color = '#e2e8f0', bg = 'rgba(15, 23, 42, 0.82)') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(4, 6, 248, 52, 12);
+    ctx.fill();
+
+    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 33);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(44, 11, 1);
+  return sprite;
+}
+
+function createRectOutline(width: number, depth: number, y: number, colorHex: number, dashed = false) {
+  const hw = width / 2;
+  const hd = depth / 2;
+  const points = [
+    new THREE.Vector3(-hw, y, -hd),
+    new THREE.Vector3(hw, y, -hd),
+    new THREE.Vector3(hw, y, hd),
+    new THREE.Vector3(-hw, y, hd),
+  ];
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = dashed
+    ? new THREE.LineDashedMaterial({
+        color: colorHex,
+        dashSize: 14,
+        gapSize: 10,
+        transparent: true,
+        opacity: 0.9,
+      })
+    : new THREE.LineBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.95,
+      });
+  const loop = new THREE.LineLoop(geo, mat);
+  if (dashed) {
+    loop.computeLineDistances();
+  }
+  return loop;
 }
 
 export default function Water3DView({
@@ -62,6 +120,17 @@ export default function Water3DView({
   const controlsRef = useRef<OrbitControls | null>(null);
   const overlayGroupRef = useRef<THREE.Group | null>(null);
   const vehicleGroupRef = useRef<THREE.Group | null>(null);
+  const referenceGroupRef = useRef<THREE.Group | null>(null);
+
+  const framingRef = useRef<{
+    distance: number;
+    targetY: number;
+    size: THREE.Vector3;
+  }>({
+    distance: 460,
+    targetY: realHeightCm * 0.5,
+    size: new THREE.Vector3(180, realHeightCm, 420),
+  });
 
   const renderScene = useCallback(() => {
     const renderer = rendererRef.current;
@@ -72,13 +141,23 @@ export default function Water3DView({
     }
   }, []);
 
-  const setCameraView = useCallback(
-    (pos: THREE.Vector3) => {
+  const setCameraPreset = useCallback(
+    (preset: 'side' | 'front' | 'rear') => {
       const camera = cameraRef.current;
       const controls = controlsRef.current;
       if (!camera || !controls) return;
-      camera.position.copy(pos);
-      controls.target.copy(TARGET_POS);
+
+      const { distance, targetY } = framingRef.current;
+      controls.target.set(0, targetY, 0);
+
+      if (preset === 'side') {
+        camera.position.set(distance, targetY, 0);
+      } else if (preset === 'front') {
+        camera.position.set(0, targetY, distance);
+      } else {
+        camera.position.set(0, targetY, -distance);
+      }
+
       controls.update();
       renderScene();
     },
@@ -97,8 +176,8 @@ export default function Water3DView({
     scene.background = new THREE.Color(0x0b1120);
     sceneRef.current = scene;
 
-    const camera = new THREE.PerspectiveCamera(35, width / height, 1, 4000);
-    camera.position.copy(SIDE_CAMERA_POS);
+    const camera = new THREE.PerspectiveCamera(35, width / height, 1, 5000);
+    camera.position.set(460, realHeightCm * 0.5, 0);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -112,13 +191,17 @@ export default function Water3DView({
     rendererRef.current = renderer;
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(TARGET_POS);
+    controls.target.set(0, realHeightCm * 0.5, 0);
     controls.enablePan = false;
     controls.enableZoom = true;
     controls.minDistance = 220;
-    controls.maxDistance = 900;
-    controls.maxPolarAngle = Math.PI / 2 - 0.03;
-    controls.minPolarAngle = 0.1;
+    controls.maxDistance = 1200;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    controls.minPolarAngle = 0.08;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     controls.update();
     controlsRef.current = controls;
 
@@ -157,6 +240,10 @@ export default function Water3DView({
     scene.add(vehicleGroup);
     vehicleGroupRef.current = vehicleGroup;
 
+    const referenceGroup = new THREE.Group();
+    scene.add(referenceGroup);
+    referenceGroupRef.current = referenceGroup;
+
     const overlayGroup = new THREE.Group();
     scene.add(overlayGroup);
     overlayGroupRef.current = overlayGroup;
@@ -190,13 +277,17 @@ export default function Water3DView({
       controlsRef.current = null;
       overlayGroupRef.current = null;
       vehicleGroupRef.current = null;
+      referenceGroupRef.current = null;
     };
-  }, [renderScene]);
+  }, [realHeightCm, renderScene]);
 
-  // Load and scale vehicle model
+  // Load and scale vehicle model, compute framing, and build JKR kerb + ruler
   useEffect(() => {
     const vehicleGroup = vehicleGroupRef.current;
-    if (!vehicleGroup) return;
+    const referenceGroup = referenceGroupRef.current;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!vehicleGroup || !referenceGroup || !camera || !controls) return;
 
     let cancelled = false;
     setModelError(false);
@@ -225,17 +316,19 @@ export default function Water3DView({
 
         const model = gltf.scene;
         const box = new THREE.Box3().setFromObject(model);
-        const size = new THREE.Vector3();
-        box.getSize(size);
+        const rawSize = new THREE.Vector3();
+        box.getSize(rawSize);
 
-        if (size.y > 0) {
-          const uniformScale = realHeightCm / size.y;
+        if (rawSize.y > 0) {
+          const uniformScale = realHeightCm / rawSize.y;
           model.scale.setScalar(uniformScale);
         }
 
         const scaledBox = new THREE.Box3().setFromObject(model);
         const center = new THREE.Vector3();
+        const scaledSize = new THREE.Vector3();
         scaledBox.getCenter(center);
+        scaledBox.getSize(scaledSize);
 
         model.position.x -= center.x;
         model.position.z -= center.z;
@@ -243,6 +336,25 @@ export default function Water3DView({
 
         vehicleGroup.add(model);
         dracoLoader.dispose();
+
+        // Framing: fill ~70% of view width
+        const maxDimension = Math.max(scaledSize.x, scaledSize.y, scaledSize.z);
+        const fovRad = THREE.MathUtils.degToRad(camera.fov);
+        const distance = (maxDimension / (2 * Math.tan(fovRad / 2))) * 1.35;
+        const targetY = scaledSize.y * 0.5;
+
+        framingRef.current = {
+          distance,
+          targetY,
+          size: scaledSize,
+        };
+
+        controls.minDistance = distance * 0.6;
+        controls.maxDistance = distance * 2.5;
+        controls.target.set(0, targetY, 0);
+        camera.position.set(distance, targetY, 0);
+        controls.update();
+
         renderScene();
       },
       undefined,
@@ -260,7 +372,69 @@ export default function Water3DView({
     };
   }, [modelPath, realHeightCm, renderScene]);
 
-  // Update water planes & safe wading limit ring
+  // Build / update JKR kerb and vertical cm ruler
+  useEffect(() => {
+    const referenceGroup = referenceGroupRef.current;
+    if (!referenceGroup) return;
+
+    while (referenceGroup.children.length > 0) {
+      const child = referenceGroup.children[0];
+      referenceGroup.remove(child);
+      disposeObject3D(child);
+    }
+
+    const { size } = framingRef.current;
+
+    // JKR kerb reference: 15cm high, 25cm wide, 200cm long, 60cm outside bounding box
+    const kerbGeo = new THREE.BoxGeometry(25, 15, 200);
+    const kerbMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    const kerbMesh = new THREE.Mesh(kerbGeo, kerbMat);
+    const kerbX = -(size.x / 2 + 60 + 12.5);
+    kerbMesh.position.set(kerbX, 7.5, 0);
+    referenceGroup.add(kerbMesh);
+
+    const kerbLabel = createTextSprite('JKR kerb 15 cm', '#f8fafc');
+    kerbLabel.position.set(kerbX, 28, 0);
+    referenceGroup.add(kerbLabel);
+
+    // Vertical cm ruler at front-right corner of bounding box (offset 30cm outward)
+    const maxRef = Math.max(100, (depthMaxCm ?? depthCm) + 10);
+    const rulerTop = Math.ceil(maxRef / 10) * 10;
+    const poleX = size.x / 2 + 30;
+    const poleZ = size.z / 2 + 30;
+
+    const poleGeo = new THREE.CylinderGeometry(1.5, 1.5, rulerTop, 8);
+    const poleMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+    const poleMesh = new THREE.Mesh(poleGeo, poleMat);
+    poleMesh.position.set(poleX, rulerTop / 2, poleZ);
+    referenceGroup.add(poleMesh);
+
+    for (let y = 0; y <= rulerTop; y += 10) {
+      const isMajor = y % 20 === 0;
+      const tickGeo = new THREE.BoxGeometry(isMajor ? 10 : 6, 1, 1);
+      const tickMat = new THREE.MeshBasicMaterial({
+        color: isMajor ? 0xf8fafc : 0x94a3b8,
+      });
+      const tickMesh = new THREE.Mesh(tickGeo, tickMat);
+      tickMesh.position.set(poleX + (isMajor ? 5 : 3), y, poleZ);
+      referenceGroup.add(tickMesh);
+
+      if (isMajor && y > 0) {
+        const label = createTextSprite(`${y} cm`, '#f8fafc');
+        label.position.set(poleX + 30, y, poleZ);
+        label.scale.set(34, 9, 1);
+        referenceGroup.add(label);
+      }
+    }
+
+    renderScene();
+  }, [depthCm, depthMaxCm, modelPath, renderScene]);
+
+  // Update water plane, range dashed outlines, and safe wading limit outline
   useEffect(() => {
     const overlayGroup = overlayGroupRef.current;
     if (!overlayGroup) return;
@@ -277,8 +451,9 @@ export default function Water3DView({
     }
 
     const colorHex = STATUS_HEX[status];
+    const { size } = framingRef.current;
 
-    // Primary water plane at y = depthCm
+    // Main water plane at y = depthCm
     const waterGeo = new THREE.CircleGeometry(395, 64);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshBasicMaterial({
@@ -292,38 +467,39 @@ export default function Water3DView({
     waterMesh.position.y = Math.max(0, depthCm);
     overlayGroup.add(waterMesh);
 
-    // Optional uncertainty upper bound plane at y = depthMaxCm
+    // Thin dashed outlines at depthMinCm and depthMaxCm when range >= 6
     if (
       typeof depthMinCm === 'number' &&
       typeof depthMaxCm === 'number' &&
       depthMaxCm - depthMinCm >= 6
     ) {
-      const maxGeo = new THREE.CircleGeometry(395, 64);
-      maxGeo.rotateX(-Math.PI / 2);
-      const maxMat = new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.14,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const maxMesh = new THREE.Mesh(maxGeo, maxMat);
-      maxMesh.position.y = Math.max(0, depthMaxCm);
-      overlayGroup.add(maxMesh);
+      const minOutline = createRectOutline(
+        size.x + 60,
+        size.z + 60,
+        Math.max(0, depthMinCm),
+        colorHex,
+        true
+      );
+      const maxOutline = createRectOutline(
+        size.x + 60,
+        size.z + 60,
+        Math.max(0, depthMaxCm),
+        colorHex,
+        true
+      );
+      overlayGroup.add(minOutline);
+      overlayGroup.add(maxOutline);
     }
 
-    // Safe wading limit ring at y = safeLimitCm
-    const ringGeo = new THREE.RingGeometry(180, 188, 64);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-    });
-    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-    ringMesh.position.y = Math.max(0, safeLimitCm);
-    overlayGroup.add(ringMesh);
+    // Safe wading limit rectangular outline sized to vehicle bbox + 40cm margin
+    const safeOutline = createRectOutline(
+      size.x + 40,
+      size.z + 40,
+      Math.max(0, safeLimitCm),
+      colorHex,
+      false
+    );
+    overlayGroup.add(safeOutline);
 
     renderScene();
   }, [depthCm, depthMinCm, depthMaxCm, safeLimitCm, status, renderScene]);
@@ -337,28 +513,28 @@ export default function Water3DView({
         <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-lg border border-[#263248] bg-[#0B1120]/85 p-1 backdrop-blur-sm">
           <button
             type="button"
-            onClick={() => setCameraView(SIDE_CAMERA_POS)}
+            onClick={() => setCameraPreset('side')}
             className="rounded px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
           >
             Side
           </button>
           <button
             type="button"
-            onClick={() => setCameraView(FRONT_CAMERA_POS)}
+            onClick={() => setCameraPreset('front')}
             className="rounded px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
           >
             Front
           </button>
           <button
             type="button"
-            onClick={() => setCameraView(REAR_CAMERA_POS)}
+            onClick={() => setCameraPreset('rear')}
             className="rounded px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
           >
             Rear
           </button>
           <button
             type="button"
-            onClick={() => setCameraView(SIDE_CAMERA_POS)}
+            onClick={() => setCameraPreset('side')}
             className="rounded px-2 py-0.5 text-[11px] font-medium text-sky-300 transition hover:bg-slate-800 hover:text-sky-200"
           >
             Reset
