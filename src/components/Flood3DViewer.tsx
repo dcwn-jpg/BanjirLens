@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Box, Layers, RotateCcw } from 'lucide-react';
-import { VehicleId } from '@/lib/types';
+import { PassabilityStatus, VehicleId } from '@/lib/types';
 import { VEHICLE_SPECS, VehicleProfile } from '@/lib/vehiclePhysics';
 
 type ViewerMode = 'adas' | 'diorama';
@@ -11,6 +11,8 @@ interface Flood3DViewerProps {
   estimatedDepthCm: number;
   vehicleLabel: string;
   safeLimitCm: number;
+  status: PassabilityStatus;
+  lowConfidence: boolean;
   vehicleId?: VehicleId;
   vehicle?: VehicleProfile;
 }
@@ -19,6 +21,8 @@ export default function Flood3DViewer({
   estimatedDepthCm,
   vehicleLabel,
   safeLimitCm,
+  status,
+  lowConfidence,
   vehicleId,
   vehicle,
 }: Flood3DViewerProps) {
@@ -67,20 +71,27 @@ export default function Flood3DViewer({
   const adasWaterPct = Math.min(100, groundPct + depthCm * (heightPct / realHeightCm));
   const adasIntakePct = Math.min(100, groundPct + safeLimitCm * (heightPct / realHeightCm));
 
-  const isDanger = depthCm > activeVehicle.cautionLimitCm;
-  const isCaution = depthCm > safeLimitCm && depthCm <= activeVehicle.cautionLimitCm;
-
-  const intakeLineClass = isDanger
-    ? 'border-red-400 text-red-300 animate-pulse'
-    : isCaution
-      ? 'border-amber-400 text-amber-300'
-      : 'border-emerald-400 text-emerald-300';
-
-  const intakeBadgeBg = isDanger
-    ? 'bg-red-500/20 border-red-500/40 text-red-200'
-    : isCaution
-      ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
-      : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200';
+  const statusColors =
+    status === 'DANGER'
+      ? {
+          waterOverlay: 'border-red-400/80 bg-red-500/25',
+          intakeLine: 'border-red-400 text-red-300 animate-pulse',
+          intakeBadge: 'bg-red-500/20 border-red-500/40 text-red-200',
+          hudFill: 'bg-red-500/60',
+        }
+      : status === 'CAUTION' || lowConfidence
+        ? {
+            waterOverlay: 'border-amber-400/80 bg-amber-500/20',
+            intakeLine: 'border-amber-400 text-amber-300',
+            intakeBadge: 'bg-amber-500/20 border-amber-500/40 text-amber-200',
+            hudFill: 'bg-amber-500/60',
+          }
+        : {
+            waterOverlay: 'border-emerald-400/80 bg-emerald-500/20',
+            intakeLine: 'border-emerald-400 text-emerald-300',
+            intakeBadge: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200',
+            hudFill: 'bg-emerald-500/60',
+          };
 
   // Bottom HUD bar scale
   const maxScaleCm = Math.max(80, depthCm + 10, safeLimitCm + 10);
@@ -198,13 +209,7 @@ export default function Flood3DViewer({
             {/* Translucent Rising Water Plane (0–90cm scale) */}
             {depthCm > 0 && (
               <div
-                className={`absolute right-0 bottom-0 left-0 border-t transition-all duration-500 ${
-                  isDanger
-                    ? 'border-red-400/80 bg-red-500/25'
-                    : isCaution
-                      ? 'border-amber-400/80 bg-amber-500/20'
-                      : 'border-sky-400/80 bg-sky-500/20'
-                }`}
+                className={`absolute right-0 bottom-0 left-0 border-t transition-all duration-500 ${statusColors.waterOverlay}`}
                 style={{ height: `${adasWaterPct}%` }}
               >
                 <span className="absolute top-1.5 left-3 rounded bg-[#0B1120]/80 px-2 py-0.5 text-[11px] font-medium text-sky-200">
@@ -213,15 +218,15 @@ export default function Flood3DViewer({
               </div>
             )}
 
-            {/* Dashed Horizontal Air Intake Limit Reference Line */}
+            {/* Dashed Horizontal Safe Wading Limit Reference Line */}
             <div
-              className={`absolute right-0 left-0 border-t-2 border-dashed transition-all duration-300 ${intakeLineClass}`}
+              className={`absolute right-0 left-0 border-t-2 border-dashed transition-all duration-300 ${statusColors.intakeLine}`}
               style={{ bottom: `${adasIntakePct}%` }}
             >
               <span
-                className={`absolute -top-6 right-3 rounded border px-2 py-0.5 text-[11px] font-semibold backdrop-blur-sm ${intakeBadgeBg}`}
+                className={`absolute -top-6 right-3 rounded border px-2 py-0.5 text-[11px] font-semibold backdrop-blur-sm ${statusColors.intakeBadge}`}
               >
-                Air Intake Limit ({safeLimitCm}cm)
+                Safe Wading Limit ({safeLimitCm}cm)
               </span>
             </div>
           </div>
@@ -242,13 +247,7 @@ export default function Flood3DViewer({
         <div className="relative h-6 w-full overflow-hidden rounded-md bg-slate-800/80">
           {/* Water Level Fill */}
           <div
-            className={`h-full transition-all duration-300 ${
-              depthCm > safeLimitCm
-                ? 'bg-red-500/60'
-                : depthCm > 0
-                  ? 'bg-sky-500/60'
-                  : 'bg-emerald-500/30'
-            }`}
+            className={`h-full transition-all duration-300 ${statusColors.hudFill}`}
             style={{ width: `${waterPct}%` }}
           />
           {/* JKR Kerb Marker (15cm) */}
@@ -272,7 +271,7 @@ export default function Flood3DViewer({
           </div>
           <div className="rounded border border-[#263248] bg-[#161F30] px-2.5 py-1.5">
             <span className="block text-[11px] text-emerald-400">
-              Vehicle Intake Limit
+              Safe Wading Limit
             </span>
             <span className="font-semibold text-slate-100">{safeLimitCm} cm</span>
           </div>

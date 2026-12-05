@@ -325,6 +325,9 @@ export default function HomePage() {
               estimatedDepthCm={verdict.estimatedDepthCm}
               vehicleLabel={activeSpec.label}
               safeLimitCm={activeSpec.safeLimitCm}
+              vehicleId={selectedVehicle}
+              status={verdict.status}
+              lowConfidence={verdict.lowConfidence}
             />
 
             {/* Action Row */}
@@ -339,7 +342,11 @@ export default function HomePage() {
               </button>
 
               <a
-                href={activePreset.mapsBypassUrl}
+                href={
+                  customImageUrl
+                    ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving'
+                    : activePreset.mapsBypassUrl
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 rounded-xl border border-[#263248] bg-[#161F30] px-4 py-3 text-sm font-semibold text-slate-100 transition hover:border-sky-400/50 hover:bg-slate-800"

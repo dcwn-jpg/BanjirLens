@@ -12,6 +12,12 @@ type ModelViewerProps = DetailedHTMLProps<
     'camera-orbit'?: string;
     'min-camera-orbit'?: string;
     'max-camera-orbit'?: string;
+    'field-of-view'?: string;
+    'disable-zoom'?: boolean;
+    'disable-pan'?: boolean;
+    'disable-tap'?: boolean;
+    'interaction-prompt'?: 'auto' | 'none';
+    orientation?: string;
     ar?: boolean;
     poster?: string;
     loading?: 'auto' | 'lazy' | 'eager';

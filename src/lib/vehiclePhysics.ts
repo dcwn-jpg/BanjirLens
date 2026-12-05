@@ -24,7 +24,7 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleProfile> = {
     totalDamageRm: 1800,
     modelPath: '/models/motorcycle.glb',
     // TODO: tune groundPct and heightPct by eye against rendered .glb
-    viewCalibration: { theta: 90, groundPct: 12, heightPct: 60, realHeightCm: 110 },
+    viewCalibration: { theta: 90, groundPct: 8, heightPct: 90, realHeightCm: 110 },
     damageBreakdown: [
       { component: 'Engine', costRm: 1100 },
       { component: 'ECU/Wiring', costRm: 450 },
@@ -40,7 +40,7 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleProfile> = {
     totalDamageRm: 12500,
     modelPath: '/models/sedan.glb',
     // TODO: tune groundPct and heightPct by eye against rendered .glb
-    viewCalibration: { theta: 90, groundPct: 12, heightPct: 60, realHeightCm: 145 },
+    viewCalibration: { theta: 90, groundPct: 23, heightPct: 60, realHeightCm: 145 },
     damageBreakdown: [
       { component: 'Engine', costRm: 7500 },
       { component: 'ECU/Wiring', costRm: 3500 },
@@ -56,7 +56,7 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleProfile> = {
     totalDamageRm: 16500,
     modelPath: '/models/suv.glb',
     // TODO: tune groundPct and heightPct by eye against rendered .glb
-    viewCalibration: { theta: 90, groundPct: 12, heightPct: 60, realHeightCm: 165 },
+    viewCalibration: { theta: 90, groundPct: 19, heightPct: 60, realHeightCm: 165 },
     damageBreakdown: [
       { component: 'Engine', costRm: 9500 },
       { component: 'ECU/Wiring', costRm: 4500 },
@@ -72,7 +72,7 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleProfile> = {
     totalDamageRm: 22000,
     modelPath: '/models/pickup.glb',
     // TODO: tune groundPct and heightPct by eye against rendered .glb
-    viewCalibration: { theta: 90, groundPct: 12, heightPct: 60, realHeightCm: 180 },
+    viewCalibration: { theta: 90, groundPct: 10, heightPct: 60, realHeightCm: 180 },
     damageBreakdown: [
       { component: 'Engine', costRm: 13000 },
       { component: 'ECU/Wiring', costRm: 5500 },
