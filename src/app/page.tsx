@@ -41,6 +41,7 @@ export default function HomePage() {
   const [customAnalysis, setCustomAnalysis] = useState<FloodAnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [apiErrorQuota, setApiErrorQuota] = useState(false);
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [whatsappFallbackText, setWhatsappFallbackText] = useState<string | null>(null);
@@ -83,6 +84,7 @@ export default function HomePage() {
     setCustomAnalysis(null);
     setPendingImageUrl(null);
     setApiError(null);
+    setApiErrorQuota(false);
     setWhatsappFallbackText(null);
   };
 
@@ -121,6 +123,7 @@ export default function HomePage() {
     if (!file) return;
 
     setApiError(null);
+    setApiErrorQuota(false);
     setWhatsappFallbackText(null);
     setIsAnalyzing(true);
 
@@ -144,6 +147,7 @@ export default function HomePage() {
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          setApiErrorQuota(Boolean(data?.quota));
           throw new Error(
             typeof data?.error === 'string' && data.error
               ? data.error
@@ -585,16 +589,21 @@ export default function HomePage() {
                   <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
                     <span>{apiError}</span>
                     <div className="flex shrink-0 items-center gap-2">
+                      {!apiErrorQuota && (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="rounded border border-red-400/50 bg-red-500/20 px-2 py-0.5 font-semibold text-red-100 hover:bg-red-500/30"
+                        >
+                          Try again
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="rounded border border-red-400/50 bg-red-500/20 px-2 py-0.5 font-semibold text-red-100 hover:bg-red-500/30"
-                      >
-                        Try again
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setApiError(null)}
+                        onClick={() => {
+                          setApiError(null);
+                          setApiErrorQuota(false);
+                        }}
                         aria-label="Dismiss error"
                         className="text-red-300 hover:text-white"
                       >

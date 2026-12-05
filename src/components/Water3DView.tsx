@@ -14,8 +14,16 @@ export interface Water3DViewProps {
   depthCm: number;
   depthMinCm?: number;
   depthMaxCm?: number;
+  displayDepthLabel?: string;
   safeLimitCm: number;
   status: PassabilityStatus;
+}
+
+interface ProjectedLabel {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
 }
 
 const STATUS_HEX: Record<PassabilityStatus, number> = {
@@ -35,44 +43,11 @@ function disposeObject3D(root: THREE.Object3D) {
       } else if (mat) {
         mat.dispose();
       }
-    } else if (obj instanceof THREE.Sprite) {
-      obj.material.map?.dispose();
-      obj.material.dispose();
     }
   });
 }
 
-function createTextSprite(text: string, color = '#e2e8f0', bg = 'rgba(15, 23, 42, 0.82)') {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.roundRect(4, 6, 248, 52, 12);
-    ctx.fill();
-
-    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 33);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.needsUpdate = true;
-  const material = new THREE.SpriteMaterial({
-    map: texture,
-    transparent: true,
-    depthTest: false,
-  });
-  const sprite = new THREE.Sprite(material);
-  sprite.scale.set(44, 11, 1);
-  return sprite;
-}
-
-function createRectOutline(width: number, depth: number, y: number, colorHex: number, dashed = false) {
+function createRectOutline(width: number, depth: number, y: number, colorHex: number) {
   const hw = width / 2;
   const hd = depth / 2;
   const points = [
@@ -82,23 +57,15 @@ function createRectOutline(width: number, depth: number, y: number, colorHex: nu
     new THREE.Vector3(-hw, y, hd),
   ];
   const geo = new THREE.BufferGeometry().setFromPoints(points);
-  const mat = dashed
-    ? new THREE.LineDashedMaterial({
-        color: colorHex,
-        dashSize: 14,
-        gapSize: 10,
-        transparent: true,
-        opacity: 0.9,
-      })
-    : new THREE.LineBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.95,
-      });
+  const mat = new THREE.LineDashedMaterial({
+    color: colorHex,
+    dashSize: 14,
+    gapSize: 10,
+    transparent: true,
+    opacity: 0.9,
+  });
   const loop = new THREE.LineLoop(geo, mat);
-  if (dashed) {
-    loop.computeLineDistances();
-  }
+  loop.computeLineDistances();
   return loop;
 }
 
@@ -108,11 +75,14 @@ export default function Water3DView({
   depthCm,
   depthMinCm,
   depthMaxCm,
+  displayDepthLabel,
   safeLimitCm,
   status,
 }: Water3DViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [modelError, setModelError] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [domLabels, setDomLabels] = useState<ProjectedLabel[]>([]);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -121,6 +91,7 @@ export default function Water3DView({
   const overlayGroupRef = useRef<THREE.Group | null>(null);
   const vehicleGroupRef = useRef<THREE.Group | null>(null);
   const referenceGroupRef = useRef<THREE.Group | null>(null);
+  const labelAnchorsRef = useRef<Array<{ id: string; text: string; pos: THREE.Vector3 }>>([]);
 
   const framingRef = useRef<{
     distance: number;
@@ -132,14 +103,41 @@ export default function Water3DView({
     size: new THREE.Vector3(180, realHeightCm, 420),
   });
 
+  const projectLabels = useCallback(() => {
+    const container = containerRef.current;
+    const camera = cameraRef.current;
+    const anchors = labelAnchorsRef.current;
+    if (!container || !camera || anchors.length === 0) {
+      setDomLabels([]);
+      return;
+    }
+
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    const next: ProjectedLabel[] = [];
+    for (const anchor of anchors) {
+      const v = anchor.pos.clone().project(camera);
+      if (v.z > 1) continue;
+      const x = (v.x * 0.5 + 0.5) * w;
+      const y = (-v.y * 0.5 + 0.5) * h;
+      if (x >= -20 && x <= w + 20 && y >= -10 && y <= h + 10) {
+        next.push({ id: anchor.id, text: anchor.text, x, y });
+      }
+    }
+    setDomLabels(next);
+  }, []);
+
   const renderScene = useCallback(() => {
     const renderer = rendererRef.current;
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     if (renderer && scene && camera) {
       renderer.render(scene, camera);
+      projectLabels();
     }
-  }, []);
+  }, [projectLabels]);
 
   const setCameraPreset = useCallback(
     (preset: 'side' | 'front' | 'rear') => {
@@ -281,13 +279,12 @@ export default function Water3DView({
     };
   }, [realHeightCm, renderScene]);
 
-  // Load and scale vehicle model, compute framing, and build JKR kerb + ruler
+  // Load and scale vehicle model + compute framing
   useEffect(() => {
     const vehicleGroup = vehicleGroupRef.current;
-    const referenceGroup = referenceGroupRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
-    if (!vehicleGroup || !referenceGroup || !camera || !controls) return;
+    if (!vehicleGroup || !camera || !controls) return;
 
     let cancelled = false;
     setModelError(false);
@@ -337,7 +334,6 @@ export default function Water3DView({
         vehicleGroup.add(model);
         dracoLoader.dispose();
 
-        // Framing: fill ~70% of view width
         const maxDimension = Math.max(scaledSize.x, scaledSize.y, scaledSize.z);
         const fovRad = THREE.MathUtils.degToRad(camera.fov);
         const distance = (maxDimension / (2 * Math.tan(fovRad / 2))) * 1.35;
@@ -372,7 +368,7 @@ export default function Water3DView({
     };
   }, [modelPath, realHeightCm, renderScene]);
 
-  // Build / update JKR kerb and vertical cm ruler
+  // Build / clear Details (ruler + JKR kerb)
   useEffect(() => {
     const referenceGroup = referenceGroupRef.current;
     if (!referenceGroup) return;
@@ -382,8 +378,16 @@ export default function Water3DView({
       referenceGroup.remove(child);
       disposeObject3D(child);
     }
+    labelAnchorsRef.current = [];
+
+    if (!showDetails) {
+      setDomLabels([]);
+      renderScene();
+      return;
+    }
 
     const { size } = framingRef.current;
+    const anchors: Array<{ id: string; text: string; pos: THREE.Vector3 }> = [];
 
     // JKR kerb reference: 15cm high, 25cm wide, 200cm long, 60cm outside bounding box
     const kerbGeo = new THREE.BoxGeometry(25, 15, 200);
@@ -396,10 +400,11 @@ export default function Water3DView({
     const kerbX = -(size.x / 2 + 60 + 12.5);
     kerbMesh.position.set(kerbX, 7.5, 0);
     referenceGroup.add(kerbMesh);
-
-    const kerbLabel = createTextSprite('JKR kerb 15 cm', '#f8fafc');
-    kerbLabel.position.set(kerbX, 28, 0);
-    referenceGroup.add(kerbLabel);
+    anchors.push({
+      id: 'kerb',
+      text: 'JKR kerb 15 cm',
+      pos: new THREE.Vector3(kerbX, 26, 0),
+    });
 
     // Vertical cm ruler at front-right corner of bounding box (offset 30cm outward)
     const maxRef = Math.max(100, (depthMaxCm ?? depthCm) + 10);
@@ -424,17 +429,19 @@ export default function Water3DView({
       referenceGroup.add(tickMesh);
 
       if (isMajor && y > 0) {
-        const label = createTextSprite(`${y} cm`, '#f8fafc');
-        label.position.set(poleX + 30, y, poleZ);
-        label.scale.set(34, 9, 1);
-        referenceGroup.add(label);
+        anchors.push({
+          id: `ruler-${y}`,
+          text: `${y} cm`,
+          pos: new THREE.Vector3(poleX + 18, y, poleZ),
+        });
       }
     }
 
+    labelAnchorsRef.current = anchors;
     renderScene();
-  }, [depthCm, depthMaxCm, modelPath, renderScene]);
+  }, [showDetails, depthCm, depthMaxCm, modelPath, renderScene]);
 
-  // Update water plane, range dashed outlines, and safe wading limit outline
+  // Update water plane, safe wading limit ring, and optional range dashed outlines
   useEffect(() => {
     const overlayGroup = overlayGroupRef.current;
     if (!overlayGroup) return;
@@ -467,8 +474,24 @@ export default function Water3DView({
     waterMesh.position.y = Math.max(0, depthCm);
     overlayGroup.add(waterMesh);
 
-    // Thin dashed outlines at depthMinCm and depthMaxCm when range >= 6
+    // Safe wading limit ring at y = safeLimitCm, radius = half bbox diagonal + 40 cm
+    const halfDiag = Math.hypot(size.x, size.z) / 2;
+    const ringRadius = halfDiag + 40;
+    const ringGeo = new THREE.RingGeometry(ringRadius, ringRadius + 4, 64);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.y = Math.max(0, safeLimitCm);
+    overlayGroup.add(ringMesh);
+
+    // Dashed outlines at depthMinCm and depthMaxCm only when Details is on
     if (
+      showDetails &&
       typeof depthMinCm === 'number' &&
       typeof depthMaxCm === 'number' &&
       depthMaxCm - depthMinCm >= 6
@@ -477,39 +500,58 @@ export default function Water3DView({
         size.x + 60,
         size.z + 60,
         Math.max(0, depthMinCm),
-        colorHex,
-        true
+        colorHex
       );
       const maxOutline = createRectOutline(
         size.x + 60,
         size.z + 60,
         Math.max(0, depthMaxCm),
-        colorHex,
-        true
+        colorHex
       );
       overlayGroup.add(minOutline);
       overlayGroup.add(maxOutline);
     }
 
-    // Safe wading limit rectangular outline sized to vehicle bbox + 40cm margin
-    const safeOutline = createRectOutline(
-      size.x + 40,
-      size.z + 40,
-      Math.max(0, safeLimitCm),
-      colorHex,
-      false
-    );
-    overlayGroup.add(safeOutline);
-
     renderScene();
-  }, [depthCm, depthMinCm, depthMaxCm, safeLimitCm, status, renderScene]);
+  }, [depthCm, depthMinCm, depthMaxCm, safeLimitCm, status, showDetails, renderScene]);
+
+  const depthText = displayDepthLabel ?? `${Math.max(0, Math.round(depthCm))} cm`;
 
   return (
     <div className="space-y-2">
+      {/* HTML Chip Row above canvas */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center rounded-full border border-[#263248] bg-[#0B1120] px-2.5 py-0.5 text-xs font-medium text-slate-200">
+          Water {depthText}
+        </span>
+        <span className="inline-flex items-center rounded-full border border-[#263248] bg-[#0B1120] px-2.5 py-0.5 text-xs font-medium text-slate-200">
+          Safe limit {safeLimitCm} cm
+        </span>
+      </div>
+
       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#263248] bg-[#0B1120]">
         <div ref={containerRef} className="h-full w-full" />
 
-        {/* Camera Preset Buttons */}
+        {/* Projected DOM labels for Details mode */}
+        {showDetails && domLabels.length > 0 && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {domLabels.map((lbl) => (
+              <span
+                key={lbl.id}
+                style={{
+                  left: `${lbl.x}px`,
+                  top: `${lbl.y}px`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="absolute whitespace-nowrap rounded bg-[#0B1120]/85 px-1.5 py-0.5 text-[11px] font-semibold text-slate-100 ring-1 ring-[#263248]"
+              >
+                {lbl.text}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Camera Preset Buttons + Details Switch */}
         <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-lg border border-[#263248] bg-[#0B1120]/85 p-1 backdrop-blur-sm">
           <button
             type="button"
@@ -538,6 +580,18 @@ export default function Water3DView({
             className="rounded px-2 py-0.5 text-[11px] font-medium text-sky-300 transition hover:bg-slate-800 hover:text-sky-200"
           >
             Reset
+          </button>
+          <button
+            type="button"
+            aria-pressed={showDetails}
+            onClick={() => setShowDetails((prev) => !prev)}
+            className={`ml-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
+              showDetails
+                ? 'bg-sky-500 text-slate-950'
+                : 'border border-[#263248] text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            Details
           </button>
         </div>
 

@@ -131,16 +131,20 @@ Rules:
 8. If depth cannot be reasonably estimated, set estimable to false, confidencePercent below 40, and explain in limitationNote.
 9. Ensure depthMinCm <= estimatedDepthCm <= depthMaxCm. When confidence is HIGH, keep the range within about 5 cm of the estimate.`;
 
+    const fallbackModel = process.env.GEMINI_FALLBACK_MODEL;
+    const modelsToTry =
+      fallbackModel && fallbackModel !== PRIMARY_MODEL
+        ? [PRIMARY_MODEL, fallbackModel]
+        : [PRIMARY_MODEL];
     const retryDelaysMs = [1500, 3000];
     const maxAttempts = 3;
     let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
     let lastError: unknown = null;
+    let modelIndex = 0;
+    let saw429Count = 0;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const model =
-        attempt >= 2 && process.env.GEMINI_FALLBACK_MODEL
-          ? process.env.GEMINI_FALLBACK_MODEL
-          : PRIMARY_MODEL;
+      const model = modelsToTry[Math.min(modelIndex, modelsToTry.length - 1)];
 
       try {
         response = await ai.models.generateContent({
@@ -168,25 +172,48 @@ Rules:
         break;
       } catch (err) {
         lastError = err;
-        console.error(`Gemini API attempt ${attempt} failed:`, err);
+        console.error(`Gemini API attempt ${attempt} (${model}) failed:`, err);
 
         const errStatus =
           typeof err === 'object' && err !== null && 'status' in err
             ? Number((err as { status?: unknown }).status)
             : undefined;
         const errMessage = err instanceof Error ? err.message : String(err);
-        const isRetryable =
+
+        if (errStatus === 429) {
+          saw429Count += 1;
+        }
+
+        // Immediately try the other model on 429 or 404 without waiting
+        if ((errStatus === 429 || errStatus === 404) && modelIndex + 1 < modelsToTry.length) {
+          modelIndex += 1;
+          continue;
+        }
+
+        if (errStatus === 429 && saw429Count >= modelsToTry.length) {
+          return NextResponse.json(
+            {
+              error: 'Live analysis has reached its daily limit. The example photos still work.',
+              quota: true,
+            },
+            { status: 429 }
+          );
+        }
+
+        const isBusy =
           errStatus === 503 ||
-          errStatus === 429 ||
           errMessage.includes('UNAVAILABLE') ||
           errMessage.toLowerCase().includes('high demand');
 
-        if (attempt < maxAttempts && isRetryable) {
+        if (attempt < maxAttempts && isBusy) {
+          if (modelIndex + 1 < modelsToTry.length) {
+            modelIndex += 1;
+          }
           await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt - 1]));
           continue;
         }
 
-        if (isRetryable) {
+        if (isBusy) {
           return NextResponse.json(
             {
               error: 'The AI service is busy right now. Please try again in a moment.',

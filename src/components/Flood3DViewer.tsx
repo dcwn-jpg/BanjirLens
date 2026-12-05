@@ -205,6 +205,7 @@ export default function Flood3DViewer({
           depthCm={depthCm}
           depthMinCm={depthMinCm}
           depthMaxCm={depthMaxCm}
+          displayDepthLabel={depthText}
           safeLimitCm={safeLimitCm}
           status={status}
         />
