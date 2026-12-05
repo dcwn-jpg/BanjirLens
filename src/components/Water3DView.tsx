@@ -368,10 +368,12 @@ export default function Water3DView({
     };
   }, [modelPath, realHeightCm, renderScene]);
 
-  // Build / clear Details (ruler + JKR kerb)
+  // Build / clear Details (measuring-pole.glb + ticks + JKR kerb)
   useEffect(() => {
     const referenceGroup = referenceGroupRef.current;
     if (!referenceGroup) return;
+
+    let cancelled = false;
 
     while (referenceGroup.children.length > 0) {
       const child = referenceGroup.children[0];
@@ -389,7 +391,7 @@ export default function Water3DView({
     const { size } = framingRef.current;
     const anchors: Array<{ id: string; text: string; pos: THREE.Vector3 }> = [];
 
-    // JKR kerb reference: 15cm high, 25cm wide, 200cm long, 60cm outside bounding box
+    // JKR kerb reference: 15cm high, 25cm wide, 200cm long, 60cm outside bbox on side away from pole
     const kerbGeo = new THREE.BoxGeometry(25, 15, 200);
     const kerbMat = new THREE.MeshStandardMaterial({
       color: 0x64748b,
@@ -406,39 +408,96 @@ export default function Water3DView({
       pos: new THREE.Vector3(kerbX, 26, 0),
     });
 
-    // Vertical cm ruler at front-right corner of bounding box (offset 30cm outward)
-    const maxRef = Math.max(100, (depthMaxCm ?? depthCm) + 10);
-    const rulerTop = Math.ceil(maxRef / 10) * 10;
-    const poleX = size.x / 2 + 30;
-    const poleZ = size.z / 2 + 30;
+    // Measuring pole: beyond right end in Side view (-z), offset 40cm from bbox, on Side camera side (+x)
+    const poleHeightCm = Math.max(
+      100,
+      Math.ceil(((depthMaxCm ?? depthCm) + 10) / 10) * 10
+    );
+    const poleX = size.x / 2 + 40;
+    const poleZ = -(size.z / 2 + 40);
 
-    const poleGeo = new THREE.CylinderGeometry(1.5, 1.5, rulerTop, 8);
-    const poleMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
-    const poleMesh = new THREE.Mesh(poleGeo, poleMat);
-    poleMesh.position.set(poleX, rulerTop / 2, poleZ);
-    referenceGroup.add(poleMesh);
-
-    for (let y = 0; y <= rulerTop; y += 10) {
+    // Height tick marks every 10 cm as short thin lines + DOM labels every 20 cm
+    for (let y = 0; y <= poleHeightCm; y += 10) {
       const isMajor = y % 20 === 0;
-      const tickGeo = new THREE.BoxGeometry(isMajor ? 10 : 6, 1, 1);
-      const tickMat = new THREE.MeshBasicMaterial({
+      const tickLen = isMajor ? 12 : 7;
+      const tickGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(poleX, y, poleZ),
+        new THREE.Vector3(poleX, y, poleZ - tickLen),
+      ]);
+      const tickMat = new THREE.LineBasicMaterial({
         color: isMajor ? 0xf8fafc : 0x94a3b8,
       });
-      const tickMesh = new THREE.Mesh(tickGeo, tickMat);
-      tickMesh.position.set(poleX + (isMajor ? 5 : 3), y, poleZ);
-      referenceGroup.add(tickMesh);
+      const tickLine = new THREE.Line(tickGeo, tickMat);
+      referenceGroup.add(tickLine);
 
       if (isMajor && y > 0) {
         anchors.push({
           id: `ruler-${y}`,
           text: `${y} cm`,
-          pos: new THREE.Vector3(poleX + 18, y, poleZ),
+          pos: new THREE.Vector3(poleX, y, poleZ - 22),
         });
       }
     }
 
     labelAnchorsRef.current = anchors;
+
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    loader.load(
+      '/models/measuring-pole.glb',
+      (gltf) => {
+        if (cancelled) {
+          disposeObject3D(gltf.scene);
+          dracoLoader.dispose();
+          return;
+        }
+
+        const poleModel = gltf.scene;
+        const box = new THREE.Box3().setFromObject(poleModel);
+        const rawSize = new THREE.Vector3();
+        box.getSize(rawSize);
+
+        if (rawSize.y > 0) {
+          poleModel.scale.setScalar(poleHeightCm / rawSize.y);
+        }
+
+        const scaledBox = new THREE.Box3().setFromObject(poleModel);
+        const center = new THREE.Vector3();
+        scaledBox.getCenter(center);
+
+        poleModel.position.x += poleX - center.x;
+        poleModel.position.z += poleZ - center.z;
+        poleModel.position.y -= scaledBox.min.y;
+
+        referenceGroup.add(poleModel);
+        dracoLoader.dispose();
+        renderScene();
+      },
+      undefined,
+      () => {
+        if (!cancelled) {
+          const fallbackGeo = new THREE.CylinderGeometry(1.5, 1.5, poleHeightCm, 8);
+          const fallbackMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+          const fallbackMesh = new THREE.Mesh(fallbackGeo, fallbackMat);
+          fallbackMesh.position.set(poleX, poleHeightCm / 2, poleZ);
+          referenceGroup.add(fallbackMesh);
+        }
+        dracoLoader.dispose();
+        renderScene();
+      }
+    );
+
     renderScene();
+
+    return () => {
+      cancelled = true;
+      dracoLoader.dispose();
+    };
   }, [showDetails, depthCm, depthMaxCm, modelPath, renderScene]);
 
   // Update water plane, safe wading limit ring, and optional range dashed outlines

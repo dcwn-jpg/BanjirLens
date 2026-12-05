@@ -8,7 +8,7 @@ import { VEHICLE_SPECS, VehicleProfile } from '@/lib/vehiclePhysics';
 
 const Water3DView = dynamic(() => import('./Water3DView'), { ssr: false });
 
-type ViewerMode = 'gauge' | '3d' | 'street';
+type ViewerMode = 'gauge' | '3d';
 
 interface Flood3DViewerProps {
   estimatedDepthCm: number;
@@ -47,8 +47,7 @@ export default function Flood3DViewer({
     ) ??
     VEHICLE_SPECS.sedan;
 
-  const modelSrc =
-    mode === 'street' ? '/models/street-diorama.glb' : activeVehicle.modelPath;
+  const modelSrc = activeVehicle.modelPath;
 
   useEffect(() => {
     import('@google/model-viewer')
@@ -143,13 +142,11 @@ export default function Flood3DViewer({
         <div className="flex items-center gap-2">
           <Box className="h-4 w-4 text-sky-400" />
           <h3 className="text-sm font-semibold text-slate-100">
-            {mode === 'street'
-              ? '15cm JKR Kerb Diorama (30m Stretch)'
-              : `ADAS 3D Clearance — ${activeVehicle.label}`}
+            ADAS 3D Clearance — {activeVehicle.label}
           </h3>
         </div>
 
-        {/* Single Segmented Control: Gauge | 3D | Street */}
+        {/* Single Segmented Control: Gauge | 3D */}
         <div
           role="tablist"
           aria-label="3D Viewer Mode"
@@ -181,19 +178,6 @@ export default function Flood3DViewer({
           >
             3D
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'street'}
-            onClick={() => setMode('street')}
-            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              mode === 'street'
-                ? 'bg-sky-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Street
-          </button>
         </div>
       </div>
 
@@ -213,40 +197,27 @@ export default function Flood3DViewer({
         <>
           <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#263248] bg-[#0B1120]">
         {modelAvailable && viewerReady ? (
-          mode === 'gauge' ? (
-            <model-viewer
-              src={modelSrc}
-              alt={`ADAS 3D clearance model for ${activeVehicle.label} at ${depthCm}cm`}
-              camera-orbit={fixedOrbit}
-              min-camera-orbit={fixedOrbit}
-              max-camera-orbit={fixedOrbit}
-              field-of-view="12deg"
-              disable-zoom
-              disable-pan
-              disable-tap
-              interaction-prompt="none"
-              shadow-intensity="1"
-              exposure="1.05"
-              className="h-full w-full"
-              style={{
-                width: '100%',
-                height: '100%',
-                backgroundColor: '#0B1120',
-                pointerEvents: 'none',
-              }}
-            />
-          ) : (
-            <model-viewer
-              src={modelSrc}
-              alt={`15cm JKR Kerb Diorama at ${depthCm}cm`}
-              camera-controls
-              auto-rotate
-              shadow-intensity="1"
-              exposure="1.05"
-              className="h-full w-full"
-              style={{ width: '100%', height: '100%', backgroundColor: '#0B1120' }}
-            />
-          )
+          <model-viewer
+            src={modelSrc}
+            alt={`ADAS 3D clearance model for ${activeVehicle.label} at ${depthCm}cm`}
+            camera-orbit={fixedOrbit}
+            min-camera-orbit={fixedOrbit}
+            max-camera-orbit={fixedOrbit}
+            field-of-view="12deg"
+            disable-zoom
+            disable-pan
+            disable-tap
+            interaction-prompt="none"
+            shadow-intensity="1"
+            exposure="1.05"
+            className="h-full w-full"
+            style={{
+              width: '100%',
+              height: '100%',
+              backgroundColor: '#0B1120',
+              pointerEvents: 'none',
+            }}
+          />
         ) : (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-400">
